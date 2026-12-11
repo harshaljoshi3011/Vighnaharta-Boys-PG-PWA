@@ -24,7 +24,7 @@ export interface Resident {
   status: 'Active' | 'Inactive'
 }
 
-export type ResidentDocumentType = 'Aadhaar card' | 'Photo ID' | 'Address proof' | 'Other'
+export type ResidentDocumentType = 'Aadhaar card' | 'Passport size photo' | 'Photo ID' | 'Address proof' | 'Other'
 
 export interface ResidentDocument {
   id: string
@@ -375,7 +375,7 @@ export const getUpiPaymentUrl = (
   const params = new URLSearchParams({
     pa: activeUpi,
     pn: payeeName,
-    ...(config.lockExactAmount ? { am: resident.rent.toFixed(2) } : {}),
+    ...(config.lockExactAmount && resident.rent > 0 ? { am: resident.rent.toFixed(2) } : {}),
     cu: 'INR',
     tn: noteParts.join(' | '),
   })
@@ -383,8 +383,38 @@ export const getUpiPaymentUrl = (
 }
 
 export const AADHAAR_UPLOAD_REQUEST = [
-  'Please upload a clear photo or PDF of your Aadhaar card or another government-issued photo ID in this WhatsApp chat for identity verification.',
-  'Include the front and back if the document has two sides. You can attach it as an image or document.',
+  'Please upload your required KYC documents:',
+  '1. Aadhaar Card (clear photo or PDF, front & back)',
+  '2. Passport Size Photo (clear recent photo)',
+].join('\n')
+
+export const getTenantDocumentUploadUrl = (resident: Resident, ownerPhone = '', customBaseUrl = '') => {
+  const base = customBaseUrl.trim() || (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : 'http://localhost:5173/')
+  try {
+    const url = new URL(base)
+    url.searchParams.set('doc-upload', resident.id)
+    url.searchParams.set('name', resident.name)
+    url.searchParams.set('room', getResidentRoomLabel(resident))
+    if (ownerPhone.trim()) url.searchParams.set('owner', ownerPhone.trim())
+    return url.toString()
+  } catch {
+    const params = new URLSearchParams({
+      'doc-upload': resident.id,
+      name: resident.name,
+      room: getResidentRoomLabel(resident),
+      ...(ownerPhone.trim() ? { owner: ownerPhone.trim() } : {}),
+    })
+    return `${base}?${params.toString()}`
+  }
+}
+
+export const createDocumentUploadRequest = (resident: Resident, ownerPhone = '', customBaseUrl = '') => [
+  'Upload your documents here:',
+  getTenantDocumentUploadUrl(resident, ownerPhone, customBaseUrl),
+  '',
+  'Required documents to upload:',
+  '1. Aadhaar Card (clear front & back photo or PDF)',
+  '2. Passport Size Photo (clear recent photo)',
 ].join('\n')
 
 export const createNewTenantMessage = (resident: Resident) => [

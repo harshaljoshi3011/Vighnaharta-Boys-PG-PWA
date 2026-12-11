@@ -4,7 +4,7 @@ const DATABASE_NAME = 'vighnaharta-boys-documents'
 const DATABASE_VERSION = 1
 const STORE_NAME = 'resident-documents'
 export const MAX_DOCUMENT_SIZE = 3 * 1024 * 1024
-export const RESIDENT_DOCUMENT_TYPES: ResidentDocumentType[] = ['Aadhaar card', 'Photo ID', 'Address proof', 'Other']
+export const RESIDENT_DOCUMENT_TYPES: ResidentDocumentType[] = ['Aadhaar card', 'Passport size photo', 'Photo ID', 'Address proof', 'Other']
 
 let databasePromise: Promise<IDBDatabase> | undefined
 

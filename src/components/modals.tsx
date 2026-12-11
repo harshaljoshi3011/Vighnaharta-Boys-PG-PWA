@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, BedDouble, CalendarDays, CheckCircle2, Clock3, Copy, CreditCard, Download, LogOut, Mail, MapPin, MessageCircle, Pencil, Phone, QrCode, Send, ShieldCheck, Trash2, Upload } from 'lucide-react'
-import { AADHAAR_UPLOAD_REQUEST, INITIAL_PAYMENT_CONFIG, PROPERTIES, PAYMENT_UPI_ID, buildPaymentReferenceCode, createNewTenantMessage, createPaymentReceiptMessage, createRentReminder, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getNextRentDueDate, getRentMonthOptions, getResidentRoomLabel, getUpiPaymentUrl, getWhatsAppUrl, isValidReferenceId, isValidUpiId, normalizeRentDueDate, type AppSettings, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Payment, type PaymentConfig, type PaymentMethod, type PropertyName, type Resident, type Room } from '../data'
+import { ArrowRight, BedDouble, CalendarDays, CheckCircle2, Clock3, Copy, CreditCard, Download, ExternalLink, LogOut, Mail, MapPin, MessageCircle, Pencil, Phone, QrCode, Send, ShieldCheck, Trash2 } from 'lucide-react'
+import { INITIAL_PAYMENT_CONFIG, PROPERTIES, PAYMENT_UPI_ID, buildPaymentReferenceCode, createDocumentUploadRequest, createNewTenantMessage, createPaymentReceiptMessage, createRentReminder, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getNextRentDueDate, getRentMonthOptions, getResidentRoomLabel, getTenantDocumentUploadUrl, getUpiPaymentUrl, getWhatsAppUrl, isValidReferenceId, isValidUpiId, normalizeRentDueDate, type AppSettings, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Payment, type PaymentConfig, type PaymentMethod, type PropertyName, type Resident, type Room } from '../data'
 import { buildPaymentCardBlob, buildReceiptCardBlob, copyImageBlobToClipboard, downloadImageBlob } from '../paymentCard'
 import { Avatar, Modal, StatusBadge } from './ui'
 import { ResidentDocuments } from './ResidentDocuments'
 
 const today = () => new Date().toISOString().slice(0, 10)
-export function ResidentFormModal({ rooms, residents, onClose, onSave, initialRoom, initialProperty, initialBed, resident }: {
+export function ResidentFormModal({ rooms, residents, ownerPhone = '', onClose, onSave, initialRoom, initialProperty, initialBed, resident }: {
   rooms: Room[]
   residents: Resident[]
+  ownerPhone?: string
   onClose: () => void
   onSave: (resident: Resident) => void
   initialRoom?: string
@@ -31,6 +32,7 @@ export function ResidentFormModal({ rooms, residents, onClose, onSave, initialRo
   const [rent, setRent] = useState(String(resident?.rent ?? 9000))
   const [rentStatus, setRentStatus] = useState<Resident['rentStatus']>(resident?.rentStatus ?? 'Pending')
   const [joined, setJoined] = useState(resident?.joined ?? today())
+  const [autoSendWelcome, setAutoSendWelcome] = useState(true)
   const [roomAssignmentError, setRoomAssignmentError] = useState('')
 
   const availableRooms = rooms.filter(item => item.property === property && (
@@ -63,7 +65,7 @@ export function ResidentFormModal({ rooms, residents, onClose, onSave, initialRo
       setRoomAssignmentError('Select an available bed for this flat room.')
       return
     }
-    onSave({
+    const savedResident: Resident = {
       id: resident?.id ?? `RES-${Date.now()}`,
       name: name.trim(),
       gender: 'Boys',
@@ -79,7 +81,12 @@ export function ResidentFormModal({ rooms, residents, onClose, onSave, initialRo
       email: email.trim(),
       occupation: occupationChoice === 'Other' ? otherOccupation.trim() : occupationChoice,
       status: resident?.status ?? 'Active',
-    })
+    }
+    if (!resident && autoSendWelcome && savedResident.phone) {
+      const welcomeMessage = `${createNewTenantMessage(savedResident)}\n\n${createDocumentUploadRequest(savedResident, ownerPhone)}`
+      window.open(getWhatsAppUrl(savedResident.phone, welcomeMessage), '_blank', 'noopener,noreferrer')
+    }
+    onSave(savedResident)
   }
 
   return (
@@ -115,12 +122,20 @@ export function ResidentFormModal({ rooms, residents, onClose, onSave, initialRo
             <small>{room ? (selectedRoom?.flat ? `Flat ${selectedRoom.flat} · ${selectedRoom.roomType} · Bed ${bed}` : `Room ${room}`) : 'Choose a flat, room, and bed in one selection, or assign a room later.'}</small>
           </label>
           {roomAssignmentError && <p className="auth-message auth-message-error form-field-full" role="alert">{roomAssignmentError}</p>}
-          <label className="form-field"><span>Monthly rent (₹) <b>*</b></span><input className="form-control" type="number" min="1000" step="500" value={rent} onChange={event => setRent(event.target.value)} required /></label>
+          <label className="form-field"><span>Monthly rent (₹) <b>*</b></span><input className="form-control" type="number" min="0" step="1" value={rent} onChange={event => setRent(event.target.value)} required /></label>
           <label className="form-field"><span>Security deposit (₹)</span><input className="form-control" type="number" min="0" step="1" value={deposit} onChange={event => setDeposit(event.target.value)} /></label>
           <label className="form-field"><span>Rent payment status</span><select className="form-control" value={rentStatus} onChange={event => setRentStatus(event.target.value as Resident['rentStatus'])}><option>Paid</option><option>Pending</option><option>Overdue</option></select><small>Admin can mark rent as paid or unpaid.</small></label>
           <label className="form-field"><span>Joining date <b>*</b></span><input className="form-control" type="date" value={joined} onChange={event => setJoined(event.target.value)} required /></label>
         </div>
-        {resident ? <ResidentDocuments key={resident.id} residentId={resident.id} /> : <div className="form-note"><Upload size={17} /> After adding this tenant, you can upload documents and prepare an Aadhaar request on WhatsApp.</div>}
+        {resident ? <ResidentDocuments key={resident.id} residentId={resident.id} /> : (
+          <label className="message-option">
+            <input type="checkbox" checked={autoSendWelcome} onChange={event => setAutoSendWelcome(event.target.checked)} disabled={!phone.trim()} />
+            <span>
+              <strong>Send welcome message &amp; document upload link on WhatsApp</strong>
+              <small>{phone.trim() ? `Automatically opens WhatsApp for ${phone.trim()} with the welcome message and upload link for Aadhaar card & passport size photo.` : 'Enter a phone number above to enable automatic WhatsApp welcome message.'}</small>
+            </span>
+          </label>
+        )}
         <div className="form-note"><BedDouble size={17} /> {selectedRoom?.flat ? 'Flat residents are assigned to a specific vacant bed.' : 'Room assignment is based on live bed availability.'}</div>
         <div className="form-note"><CalendarDays size={17} /> Rent is due on the 1st of each month.</div>
         <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" type="submit">{resident ? 'Save changes' : 'Add resident'} <ArrowRight size={16} /></button></div>
@@ -182,7 +197,7 @@ export function RoomFormModal({ room, activeOccupants = 0, flatBedCapacity, onCl
             <label className="form-field"><span>Floor <b>*</b></span><input className="form-control" type="number" min="0" max="20" value={floor} onChange={event => setFloor(event.target.value)} required /></label>
           </>}
           <label className="form-field"><span>Bed capacity <b>*</b></span><select className="form-control" value={capacity} onChange={event => setCapacity(event.target.value)}>{bedCapacityOptions.filter(value => value >= activeOccupants || value === room?.capacity).map(value => <option key={value} value={value}>{value} {value === 1 ? 'bed' : 'beds'}</option>)}</select>{activeOccupants > 0 && <small>Capacity can’t be lower than the {activeOccupants} active {activeOccupants === 1 ? 'tenant' : 'tenants'} currently assigned.</small>}</label>
-          {!room?.flat && <label className="form-field"><span>Monthly rent (₹) <b>*</b></span><input className="form-control" type="number" min="1000" step="500" value={rent} onChange={event => setRent(event.target.value)} required /></label>}
+          {!room?.flat && <label className="form-field"><span>Monthly rent (₹) <b>*</b></span><input className="form-control" type="number" min="0" step="1" value={rent} onChange={event => setRent(event.target.value)} required /></label>}
           <label className="form-field"><span>Initial status</span><select className="form-control" value={status} onChange={event => setStatus(event.target.value as Room['status'])}><option>Available</option><option>Occupied</option><option>Maintenance</option></select></label>
           {!room?.flat && <label className="form-field form-field-full"><span>Amenities</span><input className="form-control" value={amenities} onChange={event => setAmenities(event.target.value)} placeholder="Wi-Fi, Attached bath, Study table" /><small>Separate amenities with commas.</small></label>}
         </div>
@@ -372,7 +387,7 @@ export function PaymentModal({ residents, paymentConfig = INITIAL_PAYMENT_CONFIG
   const selectedResident = residents.find(item => item.id === residentId)
   const activeUpi = isValidUpiId(paymentConfig.upiId) ? paymentConfig.upiId.trim() : PAYMENT_UPI_ID
   const isDigitalMethod = method !== 'Cash'
-  const requiresRef = paymentConfig.requireReferenceId && isDigitalMethod
+  const requiresRef = paymentConfig.requireReferenceId && isDigitalMethod && Number(amount) > 0
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -429,7 +444,7 @@ export function PaymentModal({ residents, paymentConfig = INITIAL_PAYMENT_CONFIG
               {options.map(resident => <option key={resident.id} value={resident.id}>{resident.name} · {getResidentRoomLabel(resident)} · {formatCurrency(resident.rent)}</option>)}
             </select>
           </label>
-          <label className="form-field"><span>Amount received (₹) <b>*</b></span><input className="form-control" type="number" min="1" value={amount} onChange={event => setAmount(event.target.value)} required /></label>
+          <label className="form-field"><span>Amount received (₹) <b>*</b></span><input className="form-control" type="number" min="0" step="1" value={amount} onChange={event => setAmount(event.target.value)} required /></label>
           <label className="form-field"><span>Rent month <b>*</b></span><select className="form-control" value={month} onChange={event => setMonth(event.target.value)}>{getRentMonthOptions().map(item => <option key={item}>{item}</option>)}</select></label>
           <label className="form-field"><span>Safe payment mode <b>*</b></span><select className="form-control" value={method} onChange={event => { setMethod(event.target.value as PaymentMethod); setFormError('') }}><option value="UPI QR">UPI QR Scanner (Verified)</option><option value="UPI">UPI ID Transfer</option><option value="Bank transfer">Bank transfer (IMPS / NEFT)</option><option value="Cash">Cash (In-person receipt)</option><option value="Card">Card</option></select></label>
           <label className="form-field"><span>Payment date <b>*</b></span><input className="form-control" type="date" value={paidOn} onChange={event => setPaidOn(event.target.value)} required /></label>
@@ -686,34 +701,79 @@ export function WhatsAppReminderModal({ resident, paymentConfig = INITIAL_PAYMEN
   )
 }
 
-export function NewTenantMessageModal({ resident, onClose }: { resident: Resident; onClose: () => void }) {
+export function NewTenantMessageModal({ resident, ownerPhone = '', onPreviewPortal, onClose, notify }: {
+  resident: Resident
+  ownerPhone?: string
+  onPreviewPortal?: (resident: Resident) => void
+  onClose: () => void
+  notify?: (message: string) => void
+}) {
   const [message, setMessage] = useState(() => createNewTenantMessage(resident))
-  const [requestAadhaar, setRequestAadhaar] = useState(true)
-  const whatsappMessage = requestAadhaar ? `${message}\n\n${AADHAAR_UPLOAD_REQUEST}` : message
+  const [includeUploadLink, setIncludeUploadLink] = useState(true)
+  const [uploadLink, setUploadLink] = useState(() => getTenantDocumentUploadUrl(resident, ownerPhone))
+  const docUploadSnippet = [
+    'Upload your documents here:',
+    uploadLink.trim(),
+    '',
+    'Required documents to upload:',
+    '1. Aadhaar Card (clear front & back photo or PDF)',
+    '2. Passport Size Photo (clear recent photo)',
+  ].join('\n')
+  const whatsappMessage = includeUploadLink ? `${message}\n\n${docUploadSnippet}` : message
+
+  const copyUploadLink = async () => {
+    try {
+      await navigator.clipboard.writeText(uploadLink.trim())
+      notify?.('Document upload link copied')
+    } catch {
+      notify?.('Could not copy link automatically — select and copy it manually')
+    }
+  }
+
   return (
-    <Modal title="New tenant added" description={`Prepare a welcome message for ${resident.name}.`} onClose={onClose} size="lg">
+    <Modal title="Welcome message & KYC upload link" description={`Welcome ${resident.name} and share their document upload link on WhatsApp.`} onClose={onClose} size="lg">
       <div className="form-stack">
         <div className="reminder-recipient">
           <Avatar name={resident.name} size="lg" />
-          <div><strong>{resident.name}</strong><span>{resident.property} · {getResidentRoomLabel(resident)}</span><small>{resident.phone}</small></div>
+          <div><strong>{resident.name}</strong><span>{resident.property} · {getResidentRoomLabel(resident)}</span><small>{resident.phone || 'No phone number'}</small></div>
           <StatusBadge status={resident.status} />
         </div>
+
         <label className="message-option">
-          <input type="checkbox" checked={requestAadhaar} onChange={event => setRequestAadhaar(event.target.checked)} />
-          <span><strong>Request Aadhaar or photo ID</strong><small>Include a request for the tenant to attach an ID document in WhatsApp. This is included by default.</small></span>
+          <input type="checkbox" checked={includeUploadLink} onChange={event => setIncludeUploadLink(event.target.checked)} />
+          <span>
+            <strong>Include document upload link (Aadhaar card &amp; Passport size photo)</strong>
+            <small>Sends one direct upload link requesting both Aadhaar Card and Passport Size Photo. Included by default.</small>
+          </span>
         </label>
-        {requestAadhaar && <div className="message-option-preview"><strong>Included ID request</strong><p>{AADHAAR_UPLOAD_REQUEST}</p></div>}
-        <label className="form-field"><span>Welcome message</span><textarea className="form-control reminder-message" value={message} onChange={event => setMessage(event.target.value)} rows={10} required /></label>
-        <div className="reminder-note"><MessageCircle size={18} /><span>WhatsApp opens with this message ready to review. Tap Send there, then the tenant can attach their ID in the chat.</span></div>
-        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Done</button><a className="button button-whatsapp" href={getWhatsAppUrl(resident.phone, whatsappMessage)} target="_blank" rel="noreferrer"><Send size={16} /> Open WhatsApp to send</a></div>
+
+        {includeUploadLink && (
+          <div className="message-option-preview">
+            <strong>Tenant Document Upload Link</strong>
+            <div className="upload-link-row">
+              <input className="form-control" value={uploadLink} onChange={event => setUploadLink(event.target.value)} aria-label="Document upload link" />
+              <button type="button" className="button button-secondary button-small" onClick={() => { void copyUploadLink() }}><Copy size={13} /> Copy link</button>
+              {onPreviewPortal && <button type="button" className="button button-secondary button-small" onClick={() => onPreviewPortal(resident)}><ExternalLink size={13} /> Open portal</button>}
+            </div>
+            <p>Requests: <strong>1. Aadhaar Card</strong> (front &amp; back / PDF) and <strong>2. Passport Size Photo</strong>.</p>
+          </div>
+        )}
+
+        <label className="form-field"><span>Welcome message</span><textarea className="form-control reminder-message" value={message} onChange={event => setMessage(event.target.value)} rows={9} required /></label>
+        <div className="reminder-note"><MessageCircle size={18} /><span>WhatsApp opens with the welcome message and KYC document upload link ready to send.</span></div>
+        <div className="form-actions form-actions-wrap">
+          <button type="button" className="button button-secondary" onClick={onClose}>Done</button>
+          <a className="button button-whatsapp" href={getWhatsAppUrl(resident.phone, whatsappMessage)} target="_blank" rel="noreferrer"><Send size={16} /> Open WhatsApp to send</a>
+        </div>
       </div>
     </Modal>
   )
 }
 
-export function ResidentDetailModal({ resident, payments, onClose, onRecordPayment, onSendReminder, onEdit, onLeave, onDelete }: {
+export function ResidentDetailModal({ resident, payments, ownerPhone = '', onClose, onRecordPayment, onSendReminder, onEdit, onLeave, onDelete }: {
   resident: Resident
   payments: Payment[]
+  ownerPhone?: string
   onClose: () => void
   onRecordPayment: () => void
   onSendReminder: () => void
@@ -722,6 +782,7 @@ export function ResidentDetailModal({ resident, payments, onClose, onRecordPayme
   onDelete: () => void
 }) {
   const residentPayments = payments.filter(payment => payment.residentId === resident.id).slice(0, 4)
+  const requestDocsMessage = `Hello ${resident.name.split(' ')[0]},\n\n${createDocumentUploadRequest(resident, ownerPhone)}`
   return (
     <Modal title="Resident profile" description={`${resident.id} · ${resident.property}`} onClose={onClose} size="lg">
       <div className="profile-banner">
@@ -729,7 +790,7 @@ export function ResidentDetailModal({ resident, payments, onClose, onRecordPayme
         <div className="profile-banner-copy"><h3>{resident.name}</h3><p>{resident.occupation || 'Tenant'} · {getResidentRoomLabel(resident)}</p><StatusBadge status={resident.status} /></div>
         <div className="profile-banner-actions">
           <button className="button button-secondary" onClick={onEdit}><Pencil size={15} /> Edit info</button>
-          <a className="button button-whatsapp" href={getWhatsAppUrl(resident.phone, AADHAAR_UPLOAD_REQUEST)} target="_blank" rel="noreferrer"><MessageCircle size={16} /> Request Aadhaar</a>
+          <a className="button button-whatsapp" href={getWhatsAppUrl(resident.phone, requestDocsMessage)} target="_blank" rel="noreferrer"><MessageCircle size={16} /> Request Docs</a>
           {resident.status === 'Active' && <button className="button button-secondary delete-button" onClick={onLeave}><LogOut size={15} /> Mark as left</button>}
           <button className="button button-secondary delete-button" onClick={onDelete}><Trash2 size={15} /> Delete tenant</button>
           {resident.rentStatus !== 'Paid' && <><button className="button button-whatsapp" onClick={onSendReminder}><MessageCircle size={16} /> Remind</button><button className="button button-primary" onClick={onRecordPayment}><CreditCard size={16} /> Record payment</button></>}

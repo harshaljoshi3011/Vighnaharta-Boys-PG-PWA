@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BedDouble, Bell, Building2, CheckCircle2, ChevronDown, CircleHelp, Clock3, Crown, History as HistoryIcon, Home, LayoutDashboard, Menu, MessageSquareText, Search, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
-import { INITIAL_INQUIRIES, INITIAL_PAYMENT_CONFIG, INITIAL_PAYMENTS, INITIAL_RESIDENTS, INITIAL_ROOMS, INITIAL_SETTINGS, PROPERTIES, buildPaymentReferenceCode, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getResidentRoomLabel, isBoysResident, isManagedProperty, normalizeRentDueDate, type AppSettings, type DeletedRecord, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Page, type Payment, type PaymentConfig, type PaymentStatus, type PropertyName, type RentStatus, type Resident, type Room } from './data'
+import { INITIAL_INQUIRIES, INITIAL_PAYMENT_CONFIG, INITIAL_PAYMENTS, INITIAL_RESIDENTS, INITIAL_ROOMS, INITIAL_SETTINGS, PROPERTIES, buildPaymentReferenceCode, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getResidentRoomLabel, getTenantDocumentUploadUrl, isBoysResident, isManagedProperty, normalizeRentDueDate, type AppSettings, type DeletedRecord, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Page, type Payment, type PaymentConfig, type PaymentStatus, type PropertyName, type RentStatus, type Resident, type Room } from './data'
 import { supabase } from './supabaseClient'
 import { Avatar } from './components/ui'
 import { FlatFormModal, FlatNameModal, InquiryFormModal, NewTenantMessageModal, PaymentModal, PaymentReceiptModal, ResidentDetailModal, ResidentFormModal, RoomDetailModal, RoomFormModal, SettingsModal, WhatsAppReminderModal } from './components/modals'
@@ -13,6 +13,7 @@ import Rooms from './pages/Rooms'
 import Tenants from './pages/Tenants'
 import Payments from './pages/Payments'
 import SettingsPage from './pages/SettingsPage'
+import TenantDocumentPortal from './pages/TenantDocumentPortal'
 
 interface SupabaseTenantRow {
   'Tenant ID': string
@@ -122,7 +123,7 @@ const buildRoomsFromSupabaseRows = (rows: SupabaseTenantRow[], existingRooms: Ro
         property: 'Vighnaharta Boys',
         floor,
         capacity: defaultCap,
-        rent: Number(row['Monthly rent (INR)'] || 6000),
+        rent: Number(row['Monthly rent (INR)'] ?? 6000),
         status: row['Tenant status'] !== 'Inactive' ? 'Occupied' : 'Available',
         amenities: ['Attached bath', 'Study table', 'Wi-Fi'],
         flat: flatStr,
@@ -217,7 +218,44 @@ function usePersistentState<T>(key: string, initialValue: T, migrate?: (value: T
   return [value, setValue, loaded, { status: syncStatus, error: syncError }] as const
 }
 
+const getPortalParamsFromLocation = () => {
+  if (typeof window === 'undefined') return null
+  const params = new URLSearchParams(window.location.search)
+  const residentId = params.get('doc-upload')?.trim()
+  if (!residentId) return null
+  return {
+    residentId,
+    residentName: params.get('name')?.trim() || 'Tenant',
+    roomLabel: params.get('room')?.trim() || 'Vighnaharta Boys PG',
+    ownerPhone: params.get('owner')?.trim() || '',
+  }
+}
+
 export default function App() {
+  const [portalParams, setPortalParams] = useState(getPortalParamsFromLocation)
+
+  useEffect(() => {
+    const sync = () => setPortalParams(getPortalParamsFromLocation())
+    window.addEventListener('popstate', sync)
+    return () => window.removeEventListener('popstate', sync)
+  }, [])
+
+  if (portalParams) {
+    return (
+      <TenantDocumentPortal
+        residentId={portalParams.residentId}
+        residentName={portalParams.residentName}
+        roomLabel={portalParams.roomLabel}
+        ownerPhone={portalParams.ownerPhone}
+        onExitPortal={() => {
+          const cleanUrl = window.location.pathname
+          window.history.replaceState({}, '', cleanUrl)
+          setPortalParams(null)
+        }}
+      />
+    )
+  }
+
   return <Workspace />
 }
 
@@ -763,14 +801,14 @@ function Workspace() {
 
   const renderModal = () => {
     if (!modal) return null
-    if (modal.type === 'add-resident') return <ResidentFormModal rooms={visibleRooms} residents={visibleResidents} initialRoom={modal.room} initialProperty={modal.property} initialBed={modal.bed} onClose={closeModal} onSave={addResident} />
+    if (modal.type === 'add-resident') return <ResidentFormModal rooms={visibleRooms} residents={visibleResidents} ownerPhone={settings.phone} initialRoom={modal.room} initialProperty={modal.property} initialBed={modal.bed} onClose={closeModal} onSave={addResident} />
     if (modal.type === 'new-resident-message') {
       const resident = visibleResidents.find(item => item.id === modal.residentId)
-      return resident ? <NewTenantMessageModal resident={resident} onClose={closeModal} /> : null
+      return resident ? <NewTenantMessageModal resident={resident} ownerPhone={settings.phone} onPreviewPortal={item => { window.open(getTenantDocumentUploadUrl(item, settings.phone), '_blank', 'noopener,noreferrer') }} onClose={closeModal} notify={notify} /> : null
     }
     if (modal.type === 'edit-resident') {
       const resident = visibleResidents.find(item => item.id === modal.residentId)
-      return resident ? <ResidentFormModal rooms={visibleRooms} residents={visibleResidents} resident={resident} onClose={closeModal} onSave={saveResident} /> : null
+      return resident ? <ResidentFormModal rooms={visibleRooms} residents={visibleResidents} ownerPhone={settings.phone} resident={resident} onClose={closeModal} onSave={saveResident} /> : null
     }
     if (modal.type === 'add-room') return <RoomFormModal onClose={closeModal} onAdd={addRoom} />
     if (modal.type === 'add-flat') return <FlatFormModal rooms={visibleRooms} onClose={closeModal} onAdd={addFlat} />
@@ -796,7 +834,7 @@ function Workspace() {
     if (modal.type === 'preferences') return <SettingsModal settings={settings} onClose={closeModal} onSave={saveSettings} />
     if (modal.type === 'resident') {
       const resident = visibleResidents.find(item => item.id === modal.residentId)
-      return resident ? <ResidentDetailModal resident={resident} payments={visiblePayments} onClose={closeModal} onRecordPayment={() => setModal({ type: 'payment', residentId: resident.id })} onSendReminder={() => setModal({ type: 'reminder', residentId: resident.id })} onEdit={() => openEditResident(resident.id)} onLeave={() => leaveResident(resident.id)} onDelete={() => { void deleteTenant(resident.id) }} /> : null
+      return resident ? <ResidentDetailModal resident={resident} payments={visiblePayments} ownerPhone={settings.phone} onClose={closeModal} onRecordPayment={() => setModal({ type: 'payment', residentId: resident.id })} onSendReminder={() => setModal({ type: 'reminder', residentId: resident.id })} onEdit={() => openEditResident(resident.id)} onLeave={() => leaveResident(resident.id)} onDelete={() => { void deleteTenant(resident.id) }} /> : null
     }
     if (modal.type === 'reminder') {
       const resident = visibleResidents.find(item => item.id === modal.residentId)

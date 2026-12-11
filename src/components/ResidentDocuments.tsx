@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { Download, Eye, FileText, LoaderCircle, ShieldCheck, Trash2, Upload } from 'lucide-react'
+import { Camera, Download, Eye, FileText, IdCard, LoaderCircle, ShieldCheck, Trash2, Upload } from 'lucide-react'
 import { formatDate, type ResidentDocument, type ResidentDocumentType } from '../data'
 import { MAX_DOCUMENT_SIZE, RESIDENT_DOCUMENT_TYPES, deleteResidentDocument, listResidentDocuments, saveResidentDocument } from '../residentDocuments'
 
@@ -66,11 +66,18 @@ export function ResidentDocuments({ residentId }: { residentId: string }) {
     }
   }
 
+  const hasAadhaar = documents.some(doc => doc.type === 'Aadhaar card')
+  const hasPassportPhoto = documents.some(doc => doc.type === 'Passport size photo')
+
   return (
     <section className="tenant-documents" aria-labelledby={`documents-${residentId}`}>
       <div className="document-section-heading">
-        <div><h3 id={`documents-${residentId}`}>Documents</h3><p>Upload and manage this tenant’s identity documents.</p></div>
+        <div><h3 id={`documents-${residentId}`}>Documents</h3><p>Upload and manage this tenant’s Aadhaar card and passport size photo.</p></div>
         <span className="document-private"><ShieldCheck size={14} /> Private · this browser</span>
+      </div>
+      <div className="kyc-status-pills" style={{ marginBottom: 12 }}>
+        <span className={`kyc-pill ${hasAadhaar ? 'is-complete' : ''}`}><IdCard size={13} /> Aadhaar Card: {hasAadhaar ? 'Uploaded' : 'Pending'}</span>
+        <span className={`kyc-pill ${hasPassportPhoto ? 'is-complete' : ''}`}><Camera size={13} /> Passport Size Photo: {hasPassportPhoto ? 'Uploaded' : 'Pending'}</span>
       </div>
       {error && <div className="document-error" role="alert">{error}</div>}
       <div className="document-upload-panel">
@@ -78,7 +85,11 @@ export function ResidentDocuments({ residentId }: { residentId: string }) {
           <select className="form-control" value={documentType} onChange={event => setDocumentType(event.target.value as ResidentDocumentType)} disabled={uploading}>
             {RESIDENT_DOCUMENT_TYPES.map(type => <option key={type}>{type}</option>)}
           </select>
-          {documentType === 'Aadhaar card' && <button type="button" className="text-button document-aadhaar-upload" onClick={() => inputRef.current?.click()} disabled={uploading}><Upload size={13} /> Upload Aadhaar card</button>}
+          {(documentType === 'Aadhaar card' || documentType === 'Passport size photo') && (
+            <button type="button" className="text-button document-aadhaar-upload" onClick={() => inputRef.current?.click()} disabled={uploading}>
+              <Upload size={13} /> Upload {documentType.toLowerCase()}
+            </button>
+          )}
         </div>
         <label className={`document-upload-button ${uploading ? 'is-uploading' : ''}`}>
           {uploading ? <LoaderCircle size={16} className="spin" /> : <Upload size={16} />}
@@ -91,7 +102,7 @@ export function ResidentDocuments({ residentId }: { residentId: string }) {
         <div className="document-list">
           {documents.map(document => (
             <article className="document-row" key={document.id}>
-              <span className="document-file-icon"><FileText size={18} /></span>
+              <span className="document-file-icon">{document.type === 'Passport size photo' ? <Camera size={18} /> : <FileText size={18} />}</span>
               <div className="document-copy"><strong title={document.name}>{document.name}</strong><span>{document.type} · {formatFileSize(document.size)} · {formatDate(document.uploadedAt.slice(0, 10))}</span></div>
               <div className="document-actions">
                 <a href={documentUrls.get(document.id)} target="_blank" rel="noreferrer" aria-label={`View ${document.name}`}><Eye size={15} /> View</a>
