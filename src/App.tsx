@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BedDouble, Bell, Building2, CheckCircle2, ChevronDown, CircleHelp, Clock3, Crown, History as HistoryIcon, Home, LayoutDashboard, LogOut, Menu, MessageSquareText, ReceiptIndianRupee, Search, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
-import { INITIAL_ADMIN_ACCOUNTS, INITIAL_EXPENSES, INITIAL_INQUIRIES, INITIAL_PAYMENT_CONFIG, INITIAL_PAYMENTS, INITIAL_RESIDENTS, INITIAL_ROOMS, INITIAL_SETTINGS, PROPERTIES, buildPaymentReferenceCode, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getResidentRoomLabel, getTenantDocumentUploadUrl, isBoysResident, isManagedProperty, normalizeRentDueDate, type AdminAccount, type AppSettings, type AuthSession, type DeletedRecord, type Expense, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Page, type Payment, type PaymentConfig, type PaymentStatus, type PropertyName, type RentStatus, type Resident, type Room } from './data'
+import { BedDouble, Building2, CheckCircle2, ChevronDown, CircleHelp, Crown, History as HistoryIcon, Home, LayoutDashboard, LogOut, Menu, MessageSquareText, ReceiptIndianRupee, Search, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
+import { INITIAL_ADMIN_ACCOUNTS, INITIAL_EXPENSES, INITIAL_INQUIRIES, INITIAL_PAYMENT_CONFIG, INITIAL_PAYMENTS, INITIAL_RESIDENTS, INITIAL_ROOMS, INITIAL_SETTINGS, PROPERTIES, buildPaymentReferenceCode, formatCurrency, getCurrentRentMonth, getFlatBedNumbers, getResidentRoomLabel, getTenantDocumentUploadUrl, isBoysResident, isManagedProperty, normalizeRentDueDate, type AdminAccount, type AppSettings, type AuthSession, type DeletedRecord, type Expense, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Page, type Payment, type PaymentConfig, type PaymentStatus, type PropertyName, type RentStatus, type Resident, type Room } from './data'
 import { supabase } from './supabaseClient'
 import { Avatar, GlassSelect } from './components/ui'
 import { ExpenseFormModal, FlatFormModal, FlatNameModal, InquiryFormModal, NewTenantMessageModal, PaymentModal, PaymentReceiptModal, ResidentDetailModal, ResidentFormModal, RoomDetailModal, RoomFormModal, SettingsModal, WhatsAppReminderModal } from './components/modals'
@@ -347,7 +347,6 @@ function Workspace({
   const [modal, setModal] = useState<ModalState>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [search, setSearch] = useState('')
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [supabaseSynced, setSupabaseSynced] = useState(false)
@@ -523,7 +522,6 @@ function Workspace({
   useEffect(() => {
     const closeDropdowns = (event: MouseEvent) => {
       if (!topbarRef.current?.contains(event.target as Node)) {
-        setNotificationsOpen(false)
         setProfileOpen(false)
         setSearch('')
       }
@@ -534,7 +532,7 @@ function Workspace({
         event.preventDefault()
         searchInputRef.current?.focus()
       } else if (event.key === 'Escape') {
-        setNotificationsOpen(false)
+        setSidebarOpen(false)
         setProfileOpen(false)
         setSearch('')
       }
@@ -550,7 +548,6 @@ function Workspace({
     if (property) setSelectedProperty(property)
     setPage(nextPage)
     setSidebarOpen(false)
-    setNotificationsOpen(false)
     setProfileOpen(false)
     setSearch('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -863,13 +860,12 @@ function Workspace({
   const visibleInquiries = inquiries.filter(inquiry => isManagedProperty(inquiry.property))
   const visibleExpenses = expenses.filter(expense => isManagedProperty(expense.property))
   const newInquiries = visibleInquiries.filter(inquiry => inquiry.status === 'New')
-  const pendingResidents = visibleResidents.filter(resident => resident.status === 'Active' && resident.rentStatus !== 'Paid')
   const query = search.trim().toLowerCase()
   const residentResults = query ? visibleResidents.filter(resident => [resident.name, resident.room, resident.phone, resident.email, resident.bed ? String(resident.bed) : ''].some(value => value.toLowerCase().includes(query))).slice(0, 4) : []
   const roomResults = query ? visibleRooms.filter(room => [room.number, room.property].some(value => value.toLowerCase().includes(query))).slice(0, 3) : []
   const inquiryResults = query ? visibleInquiries.filter(inquiry => [inquiry.name, inquiry.phone, inquiry.email, inquiry.property, inquiry.id].some(value => value.toLowerCase().includes(query))).slice(0, 3) : []
   const expenseResults = query ? visibleExpenses.filter(expense => [expense.title, expense.category, expense.vendor ?? '', expense.notes ?? '', expense.id].some(value => value.toLowerCase().includes(query))).slice(0, 3) : []
-  const hasTopbarMenuOpen = notificationsOpen || profileOpen || Boolean(query)
+  const hasTopbarMenuOpen = profileOpen || Boolean(query)
 
   const renderPage = () => {
     switch (page) {
@@ -961,7 +957,7 @@ function Workspace({
   }
 
   return (
-    <div className={`app-shell ${hasTopbarMenuOpen ? 'has-topbar-menu' : ''}`}>
+    <div className={`app-shell ${hasTopbarMenuOpen ? 'has-topbar-menu' : ''} ${sidebarOpen ? 'has-sidebar-open' : ''}`}>
       {sidebarOpen && <button className="sidebar-overlay" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
       <aside className={`sidebar ${sidebarOpen ? 'is-open' : ''}`}>
         <button className="brand" onClick={() => navigate('Overview')} aria-label="Vighnaharta Boys home">
@@ -1001,7 +997,7 @@ function Workspace({
           <div className="topbar-actions">
             <div className="global-search" data-dropdown>
               <Search size={17} />
-              <input ref={searchInputRef} value={search} onChange={event => setSearch(event.target.value)} onFocus={() => { setNotificationsOpen(false); setProfileOpen(false) }} placeholder="Search tenants, rooms, expenses..." aria-label="Search tenants, rooms, expenses, and inquiries" />
+              <input ref={searchInputRef} value={search} onChange={event => setSearch(event.target.value)} onFocus={() => setProfileOpen(false)} placeholder="Search tenants, rooms, expenses..." aria-label="Search tenants, rooms, expenses, and inquiries" />
               <kbd>⌘ K</kbd>
               {query && <div className="search-results">
                 {!residentResults.length && !roomResults.length && !inquiryResults.length && !expenseResults.length && <div className="search-empty">No matches for “{search}”</div>}
@@ -1023,17 +1019,8 @@ function Workspace({
               />
             </div>
 
-            <div className="notification-wrap" data-dropdown>
-              <button className={`icon-button notification-button ${notificationsOpen ? 'is-active' : ''}`} onClick={() => { setNotificationsOpen(value => !value); setProfileOpen(false); setSearch('') }} aria-label="Open notifications"><Bell size={19} />{newInquiries.length + pendingResidents.length > 0 && <span />}</button>
-              {notificationsOpen && <div className="topbar-dropdown notifications-dropdown"><div className="dropdown-heading"><strong>Notifications</strong><span>{newInquiries.length + pendingResidents.length} new</span></div>
-                {newInquiries.slice(0, 2).map(inquiry => <button className="notification-item" key={inquiry.id} onClick={() => { navigate('Inquiries'); openInquiry(inquiry.id) }}><span className="notification-icon notification-sage"><MessageSquareText size={17} /></span><span><strong>New inquiry from {inquiry.name}</strong><small>{inquiry.property} · {formatDate(inquiry.createdAt, true)}</small></span></button>)}
-                {pendingResidents.slice(0, 2).map(resident => <button className="notification-item" key={resident.id} onClick={() => { navigate('Payments'); openEditResident(resident.id) }}><span className="notification-icon notification-amber"><Clock3 size={17} /></span><span><strong>Rent due from {resident.name}</strong><small>{formatCurrency(resident.rent)} · {getResidentRoomLabel(resident)}</small></span></button>)}
-                <button className="dropdown-footer" onClick={() => navigate('Inquiries')}>View all updates <ChevronDown size={14} /></button>
-              </div>}
-            </div>
-
             <div className="profile-wrap" data-dropdown>
-              <button className="topbar-profile" onClick={() => { setProfileOpen(value => !value); setNotificationsOpen(false); setSearch('') }} aria-label="Open profile menu"><Avatar name={currentAccount.name} size="sm" /><span>{currentAccount.roleLabel}</span><ChevronDown size={14} /></button>
+              <button className="topbar-profile" onClick={() => { setProfileOpen(value => !value); setSearch('') }} aria-label="Open profile menu"><Avatar name={currentAccount.name} size="sm" /><span>{currentAccount.roleLabel}</span><ChevronDown size={14} /></button>
               {profileOpen && <div className="topbar-dropdown profile-dropdown"><div className="profile-dropdown-heading"><Avatar name={currentAccount.name} /><span><strong>{currentAccount.name}</strong><small>{currentAccount.roleLabel} · @{currentAccount.username}</small></span></div>{currentAccount.role === 'main_admin' && <button onClick={() => navigate('Settings')}><Users size={16} /> Admin profile &amp; add subadmin</button>}<button onClick={() => setModal({ type: 'preferences' })}><Settings size={16} /> Workspace preferences</button><button onClick={() => navigate('Settings')}><CircleHelp size={16} /> Help &amp; settings</button><div className="profile-dropdown-divider" /><button className="logout-action-btn" onClick={onLogout}><LogOut size={16} /> Sign out</button></div>}
             </div>
           </div>
@@ -1044,7 +1031,6 @@ function Workspace({
             className="topbar-option-blur"
             aria-hidden="true"
             onMouseDown={() => {
-              setNotificationsOpen(false)
               setProfileOpen(false)
               setSearch('')
             }}

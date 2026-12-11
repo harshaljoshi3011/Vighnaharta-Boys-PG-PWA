@@ -159,8 +159,9 @@ svg { flex-shrink: 0; }
 .app-shell {
   position: relative;
   min-height: 100vh;
+  max-width: 100%;
   display: flex;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 .app-shell::before,
 .app-shell::after {
@@ -416,10 +417,12 @@ svg { flex-shrink: 0; }
   z-index: 1;
   flex: 1;
   min-width: 0;
+  max-width: 100%;
   min-height: 100vh;
   margin-left: 274px;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 
 .topbar {
@@ -857,16 +860,20 @@ svg { flex-shrink: 0; }
 .button {
   position: relative;
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
   min-height: 42px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 0 19px;
+  padding: 9px 19px;
   border: 1px solid rgba(255, 255, 255, 0.20);
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
   white-space: nowrap;
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s, background 0.18s, border-color 0.18s;
 }
@@ -2484,8 +2491,8 @@ svg { flex-shrink: 0; }
 .reminder-amount span, .reminder-amount small { color: var(--muted); font-size: 10px; }
 .reminder-amount strong { color: #ffffff; font-size: 16px; font-weight: 750; }
 .reminder-card > .status-badge { justify-self: end; }
-.reminder-actions { grid-column: 1 / -1; display: flex; flex-wrap: nowrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
-.reminder-actions .button { min-width: 0; flex: 1 1 0; gap: 5px; padding-right: 8px; padding-left: 8px; font-size: 11px; }
+.reminder-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.reminder-actions .button { min-width: 112px; flex: 1 1 0; gap: 5px; padding: 8px 10px; min-height: 36px; height: auto; font-size: 11px; white-space: normal; line-height: 1.25; }
 
 .button-whatsapp {
   color: #041d13;
@@ -3591,14 +3598,21 @@ select.form-control { cursor: pointer; }
 .app-shell.has-topbar-menu .sidebar,
 .app-shell.has-topbar-menu .main-content,
 .app-shell.has-topbar-menu .app-footer {
-  filter: blur(8px) brightness(0.84);
+  filter: blur(14px) brightness(0.76);
   transition: filter 0.22s ease;
 }
 
+.app-shell.has-sidebar-open .app-main {
+  filter: blur(14px) brightness(0.76) saturate(140%);
+  pointer-events: none;
+  transition: filter 0.24s ease;
+}
+
 .sidebar,
+.app-main,
 .main-content,
 .app-footer {
-  transition: filter 0.22s ease;
+  transition: filter 0.24s ease;
 }
 
 .topbar-property-select-wrap {
@@ -4291,7 +4305,7 @@ select.form-control { cursor: pointer; }
   }
   .sidebar.is-open { transform: translateX(0); }
   .mobile-sidebar-close { display: inline-flex !important; }
-  .sidebar-overlay { position: fixed; inset: 0; z-index: 55; display: block; border: 0; background: rgba(5, 11, 18, 0.56); backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%); }
+  .sidebar-overlay { position: fixed; inset: 0; z-index: 55; display: block; border: 0; background: rgba(4, 10, 18, 0.54); backdrop-filter: blur(22px) saturate(175%); -webkit-backdrop-filter: blur(22px) saturate(175%); animation: modal-backdrop-in 0.2s ease both; }
   .app-main { margin-left: 0; }
   .mobile-menu-button { display: inline-flex !important; }
   .topbar { margin: 12px 16px 0; padding: 0 14px; }
@@ -4305,59 +4319,104 @@ select.form-control { cursor: pointer; }
 
 @media (max-width: 700px) {
   .topbar { height: 62px; margin: 10px 12px 0; border-radius: 18px; }
-  .topbar-actions { flex: 1; gap: 8px; }
-  .global-search { width: auto; flex: 1; max-width: none; }
+  .topbar-actions { flex: 1; min-width: 0; gap: 8px; }
+  .global-search { width: auto; flex: 1; min-width: 0; max-width: none; }
   .global-search kbd { display: none; }
   .topbar-profile { padding: 4px; }
   .topbar-profile > span, .topbar-profile > svg { display: none; }
   .search-results { position: fixed; top: 78px; right: 12px; left: 12px; width: auto; }
   .notifications-dropdown { position: fixed; top: 78px; right: 12px; width: min(340px, calc(100vw - 24px)); }
-  .profile-dropdown { position: fixed; top: 78px; right: 12px; }
-  .main-content { padding: 20px 14px 28px; }
+  .profile-dropdown { position: fixed; top: 78px; right: 12px; width: min(280px, calc(100vw - 24px)); }
+  .main-content { padding: 18px 12px 28px; }
   .page-header { align-items: flex-start; flex-direction: column; gap: 14px; margin-bottom: 18px; }
   .page-header h1 { font-size: 24px; }
-  .page-actions { width: 100%; }
-  .page-actions .button { min-width: 0; flex: 1; }
+  .page-actions { width: 100%; flex-wrap: wrap; gap: 8px; }
+  .page-actions .button { flex: 1 1 140px; min-width: 0; height: auto; min-height: 42px; padding: 9px 14px; white-space: normal; }
+  .button, .button-small, .text-button, .document-upload-button, .pulse-action-pill {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.28;
+    height: auto;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    border-radius: 20px;
+  }
+  .button { min-height: 42px; padding: 9px 14px; }
+  .button-small { min-height: 36px; padding: 7px 12px; }
+  .text-button { padding: 7px 12px; }
+  .section-header, .list-toolbar, .table-footer, .flat-card-header, .flat-card-footer, .room-card-footer, .admin-account-top, .document-section-heading, .reminder-payment-link, .portal-header, .portal-footer-actions {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .table-footer { padding: 14px 16px; }
+  .section-header, .list-toolbar { padding-right: 16px; padding-left: 16px; }
+  .flat-explorer .flat-grid, .flat-explorer .flat-explorer-tenants { padding: 0 16px 16px; }
+  .flat-explorer .flat-room-list { margin: 0 16px 16px; }
+  .tab-list { width: 100%; max-width: 100%; flex-wrap: wrap; border-radius: 18px; padding: 5px; gap: 5px; }
+  .tab-list button { flex: 1 1 auto; min-width: 0; justify-content: center; white-space: normal; text-align: center; line-height: 1.25; height: auto; min-height: 36px; padding: 7px 10px; border-radius: 14px; }
   .property-grid, .flat-grid, .room-grid, .settings-sidebar { grid-template-columns: 1fr; }
-  .payment-hero { gap: 20px; padding: 22px; }
-  .payment-hero h2 { font-size: 22px; }
-  .reminder-grid { padding: 0 16px 16px; }
-  .reminder-card { grid-template-columns: 1fr; }
+  .flat-card, .room-card, .settings-card, .quick-desk-card, .breakdown-panel { padding: 18px 16px; }
+  .room-assign-link { width: calc(100% + 32px); margin: 14px -16px -18px; }
+  .occupancy-link { margin: 14px -16px -18px; }
+  .pulse-card { padding: 16px; }
+  .flat-layout-diagram { height: auto; min-height: 78px; }
+  .payment-hero { gap: 18px; padding: 20px 16px; }
+  .payment-hero h2 { font-size: 21px; }
+  .payment-hero-buttons { width: 100%; flex-direction: column; align-items: stretch; }
+  .payment-hero-buttons .button { width: 100%; }
+  .payment-safe-chip { width: 100%; justify-content: flex-start; border-radius: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+  .reminder-grid { padding: 0 14px 14px; }
+  .reminder-card { grid-template-columns: 1fr; padding: 16px; }
   .reminder-amount { align-items: flex-start; }
   .reminder-card > .status-badge { justify-self: start; }
-  .filter-row { flex-wrap: wrap; }
+  .reminder-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .reminder-actions .button { width: 100%; min-width: 0; padding: 8px 10px; }
+  .reminder-payment-link .button, .portal-footer-actions .button, .upload-link-row .button { flex: 1 1 100%; width: 100%; }
+  .filter-row { width: 100%; flex-wrap: wrap; gap: 8px; }
   .search-field { min-width: 100%; }
-  .filter-select, .glass-select-filter { flex: 1; }
-  .expense-add-card, .expense-graph-card { padding: 18px; }
+  .filter-select, .glass-select-filter, .filter-row .glass-select-trigger { flex: 1 1 140px; min-width: 0; max-width: 100%; }
+  .glass-select-trigger { height: auto; min-height: 40px; padding: 8px 12px; }
+  .glass-select-value { white-space: normal; text-align: left; line-height: 1.25; }
+  .expense-add-card, .expense-graph-card { padding: 18px 16px; }
   .expense-totals-row { grid-template-columns: 1fr; }
   .form-grid, .detail-grid { grid-template-columns: 1fr; }
   .form-field-full { grid-column: auto; }
   .document-upload-panel { grid-template-columns: 1fr; }
   .document-row { grid-template-columns: auto minmax(0, 1fr); }
-  .document-actions { grid-column: 1 / -1; justify-content: flex-end; }
-  .scanner-missing-banner { flex-direction: column; align-items: flex-start; margin: 0 16px 16px; }
+  .document-actions { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
+  .scanner-missing-banner { flex-direction: column; align-items: flex-start; margin: 0 14px 16px; }
+  .scanner-missing-banner .button { width: 100%; }
   .scanner-upload-zone { flex-direction: column; align-items: flex-start; }
+  .scanner-upload-buttons { width: 100%; }
+  .scanner-upload-buttons .button, .scanner-upload-buttons .document-upload-button { flex: 1 1 150px; width: 100%; }
   .scanner-dispatch-preview { flex-direction: column; align-items: flex-start; }
-  .portal-card { padding: 20px; }
+  .portal-card { padding: 20px 16px; }
   .portal-upload-grid { grid-template-columns: 1fr; }
-  .modal-backdrop { padding: 12px; }
-  .modal { max-height: calc(100vh - 24px); border-radius: 22px; }
-  .modal-header { padding: 18px; }
-  .modal-body { padding: 18px; }
-  .toast { right: 14px; bottom: 14px; left: 14px; }
+  .modal-backdrop { padding: 10px; }
+  .modal { max-height: calc(100vh - 20px); border-radius: 22px; }
+  .modal-header { padding: 16px; gap: 12px; }
+  .modal-body { padding: 16px; }
+  .toast { right: 12px; bottom: 12px; left: 12px; border-radius: 18px; padding: 12px 14px; }
   .app-footer { padding: 16px 14px; }
 }
 
 @media (max-width: 480px) {
   .stats-grid { grid-template-columns: 1fr; }
+  .login-glass-card { padding: 22px 16px; border-radius: 22px; }
+  .admin-account-row { padding: 14px; }
   .pulse-card { flex-direction: column; align-items: stretch; }
+  .pulse-action-pill { width: 100%; justify-content: center; }
   .breakdown-donut-row { flex-direction: column; }
   .breakdown-toggles { width: 100%; }
-  .reminder-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reminder-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-save-bar { align-items: flex-start; flex-direction: column; gap: 12px; }
   .settings-save-bar .button { width: 100%; }
-  .form-actions { flex-wrap: wrap; }
-  .form-actions .button { flex: 1; }
+  .form-actions { flex-wrap: wrap; gap: 8px; }
+  .form-actions .button { flex: 1 1 130px; min-height: 42px; padding: 9px 14px; }
+}
+
+@media (max-width: 360px) {
+  .reminder-actions { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
