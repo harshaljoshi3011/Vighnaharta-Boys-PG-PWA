@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BedDouble, Bell, Building2, CheckCircle2, ChevronDown, CircleHelp, Clock3, History as HistoryIcon, Home, House, LayoutDashboard, Menu, MessageSquareText, Search, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
-import { INITIAL_INQUIRIES, INITIAL_PAYMENTS, INITIAL_RESIDENTS, INITIAL_ROOMS, INITIAL_SETTINGS, PROPERTIES, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getResidentRoomLabel, isBoysResident, isManagedProperty, normalizeRentDueDate, type AppSettings, type DeletedRecord, type Inquiry, type InquiryStatus, type Page, type Payment, type PaymentStatus, type PropertyName, type RentStatus, type Resident, type Room } from './data'
+import { BedDouble, Bell, Building2, CheckCircle2, ChevronDown, CircleHelp, Clock3, Crown, History as HistoryIcon, Home, LayoutDashboard, Menu, MessageSquareText, Search, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
+import { INITIAL_INQUIRIES, INITIAL_PAYMENT_CONFIG, INITIAL_PAYMENTS, INITIAL_RESIDENTS, INITIAL_ROOMS, INITIAL_SETTINGS, PROPERTIES, buildPaymentReferenceCode, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getResidentRoomLabel, isBoysResident, isManagedProperty, normalizeRentDueDate, type AppSettings, type DeletedRecord, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Page, type Payment, type PaymentConfig, type PaymentStatus, type PropertyName, type RentStatus, type Resident, type Room } from './data'
 import { supabase } from './supabaseClient'
 import { Avatar } from './components/ui'
-import { FlatFormModal, FlatNameModal, InquiryFormModal, NewTenantMessageModal, PaymentModal, ResidentDetailModal, ResidentFormModal, RoomDetailModal, RoomFormModal, SettingsModal, WhatsAppReminderModal } from './components/modals'
+import { FlatFormModal, FlatNameModal, InquiryFormModal, NewTenantMessageModal, PaymentModal, PaymentReceiptModal, ResidentDetailModal, ResidentFormModal, RoomDetailModal, RoomFormModal, SettingsModal, WhatsAppReminderModal } from './components/modals'
 import { deleteResidentDocuments } from './residentDocuments'
 import Dashboard from './pages/Dashboard'
 import Flats from './pages/Flats'
@@ -141,9 +141,10 @@ type ModalState =
   | { type: 'add-flat' }
   | { type: 'edit-flat'; flat: string }
   | { type: 'edit-room'; roomId: string }
-  | { type: 'payment'; residentId?: string }
+  | { type: 'payment'; residentId?: string; month?: string }
+  | { type: 'receipt'; paymentId: string }
   | { type: 'resident'; residentId: string }
-  | { type: 'reminder'; residentId: string }
+  | { type: 'reminder'; residentId: string; month?: string }
   | { type: 'room'; roomId: string }
   | { type: 'add-inquiry' }
   | { type: 'edit-inquiry'; inquiryId: string }
@@ -187,6 +188,12 @@ const migrateSettings = (settings: AppSettings): AppSettings => {
   return migrated
 }
 
+const migratePaymentConfig = (config: PaymentConfig): PaymentConfig => ({
+  ...INITIAL_PAYMENT_CONFIG,
+  ...config,
+  autoReceiptWhatsApp: config.autoReceiptWhatsApp ?? true,
+})
+
 function usePersistentState<T>(key: string, initialValue: T, migrate?: (value: T) => T, legacyKey?: string) {
   const [value, setValue] = useState<T>(() => {
     try {
@@ -222,6 +229,8 @@ function Workspace() {
   const [payments, setPayments, paymentsLoaded] = usePersistentState<Payment[]>('vighnaharta-payments-v1', INITIAL_PAYMENTS)
   const [inquiries, setInquiries, inquiriesLoaded] = usePersistentState<Inquiry[]>('vighnaharta-inquiries-v1', INITIAL_INQUIRIES, migrateManagedRecords)
   const [settings, setSettings, settingsLoaded] = usePersistentState<AppSettings>('vighnaharta-settings-v1', INITIAL_SETTINGS, migrateSettings, 'nivasa-settings-v1')
+  const [paymentConfig, setPaymentConfig, paymentConfigLoaded] = usePersistentState<PaymentConfig>('vighnaharta-payment-config-v1', INITIAL_PAYMENT_CONFIG, migratePaymentConfig)
+  const [monthlyDispatches, setMonthlyDispatches, dispatchesLoaded] = usePersistentState<MonthlyDispatchEntry[]>('vighnaharta-payment-dispatches-v1', [])
   const [deletionHistory, setDeletionHistory] = usePersistentState<DeletedRecord[]>('vighnaharta-deletion-history-v1', [])
   const [modal, setModal] = useState<ModalState>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -232,8 +241,9 @@ function Workspace() {
   const [supabaseSynced, setSupabaseSynced] = useState(false)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const topbarRef = useRef<HTMLElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
-  const workspaceLoaded = residentsLoaded && roomsLoaded && paymentsLoaded && inquiriesLoaded && settingsLoaded
+  const workspaceLoaded = residentsLoaded && roomsLoaded && paymentsLoaded && inquiriesLoaded && settingsLoaded && paymentConfigLoaded && dispatchesLoaded
 
   const closeModal = useCallback(() => setModal(null), [])
   const notify = useCallback((message: string) => {
@@ -329,10 +339,21 @@ function Workspace() {
           if (resident.status !== 'Active') return resident
           const payment = payments.find(item => item.residentId === resident.id && item.month === month)
           const rentStatus = payment?.status === 'Paid' ? 'Paid' : payment?.status === 'Overdue' ? 'Overdue' : 'Pending'
-          return { ...resident, rentStatus }
+          const currentDueDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`
+          return { ...resident, rentStatus, dueDate: currentDueDate }
         }))
         localStorage.setItem(cycleKey, month)
         return
+      }
+      if (today.getDate() === 1 && paymentConfig.firstOfMonthReminder) {
+        const firstDayAlertKey = `vighnaharta-first-of-month-alert-${month}`
+        if (!localStorage.getItem(firstDayAlertKey)) {
+          const unsentCount = residents.filter(resident => resident.status === 'Active' && resident.rentStatus !== 'Paid').length
+          if (unsentCount > 0) {
+            notify(`1st of ${month}: ${unsentCount} tenant${unsentCount === 1 ? '' : 's'} ready for scanner & payment message dispatch`)
+          }
+          localStorage.setItem(firstDayAlertKey, 'true')
+        }
       }
       if (today.getDate() < 15) return
       const markerKey = `vighnaharta-unpaid-month-${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`
@@ -374,7 +395,7 @@ function Workspace() {
     markUnpaidRent()
     const interval = window.setInterval(markUnpaidRent, 60_000)
     return () => window.clearInterval(interval)
-  }, [notify, payments, residents, setPayments, setResidents])
+  }, [notify, paymentConfig.firstOfMonthReminder, payments, residents, setPayments, setResidents])
 
   useEffect(() => {
     localStorage.removeItem('nivasa-residents-v1')
@@ -396,7 +417,17 @@ function Workspace() {
       }
     }
     document.addEventListener('mousedown', closeDropdowns)
-    return () => document.removeEventListener('mousedown', closeDropdowns)
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchInputRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', handleShortcut)
+    return () => {
+      document.removeEventListener('mousedown', closeDropdowns)
+      window.removeEventListener('keydown', handleShortcut)
+    }
   }, [])
 
   const navigate = (nextPage: Page, property?: PropertyName) => {
@@ -586,18 +617,30 @@ function Workspace() {
     notify(`Tenant ${resident.name} deleted`)
   }
 
-  const recordPayment = (payment: Payment) => {
-    const nextPayments = [payment, ...payments.filter(item => !(item.residentId === payment.residentId && item.month === payment.month))]
+  const recordPayment = (payment: Payment, options?: { autoSendReceipt?: boolean }) => {
+    const finalPayment: Payment = {
+      ...payment,
+      receiptSentAt: options?.autoSendReceipt ? new Date().toISOString() : payment.receiptSentAt,
+    }
+    const nextPayments = [finalPayment, ...payments.filter(item => !(item.residentId === finalPayment.residentId && item.month === finalPayment.month))]
     setPayments(nextPayments)
     setResidents(current => current.map(resident => {
-      if (resident.id !== payment.residentId) return resident
+      if (resident.id !== finalPayment.residentId) return resident
       const unpaid = nextPayments.filter(item => item.residentId === resident.id && item.month === getCurrentRentMonth() && item.status !== 'Paid')
       const rentStatus = unpaid.some(item => item.status === 'Overdue') ? 'Overdue' : unpaid.length ? 'Pending' : 'Paid'
       void supabase.from('tenants').update({ 'Rent status': rentStatus }).eq('Tenant ID', resident.id)
       return { ...resident, rentStatus }
     }))
-    closeModal()
-    notify(`Payment of ${formatCurrency(payment.amount)} recorded`)
+    setModal({ type: 'receipt', paymentId: finalPayment.id })
+    notify(options?.autoSendReceipt
+      ? `Payment of ${formatCurrency(finalPayment.amount)} marked Paid & receipt opened on WhatsApp`
+      : `Payment of ${formatCurrency(finalPayment.amount)} marked Paid — receipt ready`)
+  }
+
+  const markReceiptSent = (paymentId: string) => {
+    const sentAt = new Date().toISOString()
+    setPayments(current => current.map(item => item.id === paymentId ? { ...item, receiptSentAt: sentAt } : item))
+    notify('Official rent receipt logged as sent')
   }
 
   const setManualPaymentStatus = (residentId: string, month: string, status: Extract<PaymentStatus, 'Paid' | 'Pending'>) => {
@@ -652,6 +695,30 @@ function Workspace() {
     if (modal?.type === 'preferences') closeModal()
   }
 
+  const savePaymentConfig = (nextConfig: PaymentConfig) => {
+    setPaymentConfig(nextConfig)
+    notify('UPI ID & scanner payment setup saved')
+  }
+
+  const markDispatchSent = (residentId: string, month: string, channel: MonthlyDispatchEntry['channel']) => {
+    const resident = residents.find(item => item.id === residentId)
+    const referenceCode = resident ? buildPaymentReferenceCode(resident, month) : `VBP-${Date.now()}`
+    const entry: MonthlyDispatchEntry = {
+      residentId,
+      month,
+      sentAt: new Date().toISOString(),
+      channel,
+      referenceCode,
+    }
+    setMonthlyDispatches(current => [
+      entry,
+      ...current.filter(item => !(item.residentId === residentId && item.month === month)),
+    ])
+    if (resident) {
+      notify(`Scanner & payment message logged for ${resident.name}`)
+    }
+  }
+
   const openResident = (residentId: string) => setModal({ type: 'resident', residentId })
   const openEditResident = (residentId: string) => setModal({ type: 'edit-resident', residentId })
   const openRoom = (roomId: string) => setModal({ type: 'room', roomId })
@@ -684,7 +751,7 @@ function Workspace() {
       case 'Flats':
         return <Flats rooms={visibleRooms} residents={visibleResidents} selectedProperty={selectedProperty} onCreateFlat={() => setModal({ type: 'add-flat' })} onEditFlat={flat => setModal({ type: 'edit-flat', flat })} onDeleteFlat={deleteFlat} onAddResident={() => setModal({ type: 'add-resident' })} onView={openRoom} onAssign={(room, bed) => setModal({ type: 'add-resident', room, bed })} />
       case 'Payments':
-        return <Payments residents={visibleResidents} payments={visiblePayments} selectedProperty={selectedProperty} onRecord={residentId => setModal({ type: 'payment', residentId })} onViewResident={openResident} onEditResident={openEditResident} onSendReminder={residentId => setModal({ type: 'reminder', residentId })} onSetManualStatus={setManualPaymentStatus} onNavigate={navigate} />
+        return <Payments residents={visibleResidents} payments={visiblePayments} selectedProperty={selectedProperty} paymentConfig={paymentConfig} monthlyDispatches={monthlyDispatches} onSavePaymentConfig={savePaymentConfig} onRecord={(residentId, month) => setModal({ type: 'payment', residentId, month })} onSendReceipt={paymentId => setModal({ type: 'receipt', paymentId })} onViewResident={openResident} onEditResident={openEditResident} onSendReminder={(residentId, month) => setModal({ type: 'reminder', residentId, month })} onSetManualStatus={setManualPaymentStatus} onNavigate={navigate} notify={notify} />
       case 'Inquiries':
         return <Inquiries inquiries={visibleInquiries} selectedProperty={selectedProperty} onAdd={() => setModal({ type: 'add-inquiry' })} onEdit={openInquiry} onDelete={deleteInquiry} onStatusChange={updateInquiryStatus} />
       case 'History':
@@ -715,7 +782,12 @@ function Workspace() {
       const otherFlatBeds = room.flat ? visibleRooms.filter(item => item.flat === room.flat && item.id !== room.id).reduce((sum, item) => sum + item.capacity, 0) : 0
       return <RoomFormModal room={room} activeOccupants={activeOccupants} flatBedCapacity={room.flat ? Math.max(room.capacity, 7 - otherFlatBeds) : undefined} onClose={closeModal} onSave={saveRoom} />
     }
-    if (modal.type === 'payment') return <PaymentModal residents={visibleResidents} initialResidentId={modal.residentId} onClose={closeModal} onRecord={recordPayment} />
+    if (modal.type === 'payment') return <PaymentModal residents={visibleResidents} paymentConfig={paymentConfig} initialResidentId={modal.residentId} initialMonth={modal.month} onClose={closeModal} onRecord={recordPayment} />
+    if (modal.type === 'receipt') {
+      const payment = visiblePayments.find(item => item.id === modal.paymentId)
+      const resident = payment ? visibleResidents.find(item => item.id === payment.residentId) : undefined
+      return payment && resident ? <PaymentReceiptModal resident={resident} payment={payment} paymentConfig={paymentConfig} onReceiptSent={markReceiptSent} onClose={closeModal} notify={notify} /> : null
+    }
     if (modal.type === 'add-inquiry') return <InquiryFormModal rooms={visibleRooms} initialProperty={selectedProperty === 'All properties' ? undefined : selectedProperty} onClose={closeModal} onSave={addInquiry} />
     if (modal.type === 'edit-inquiry') {
       const inquiry = visibleInquiries.find(item => item.id === modal.inquiryId)
@@ -728,7 +800,7 @@ function Workspace() {
     }
     if (modal.type === 'reminder') {
       const resident = visibleResidents.find(item => item.id === modal.residentId)
-      return resident ? <WhatsAppReminderModal resident={resident} onClose={closeModal} /> : null
+      return resident ? <WhatsAppReminderModal resident={resident} paymentConfig={paymentConfig} month={modal.month} onDispatchLogged={markDispatchSent} onMarkPaid={() => setModal({ type: 'payment', residentId: resident.id, month: modal.month })} onClose={closeModal} notify={notify} /> : null
     }
     const room = visibleRooms.find(item => item.id === modal.roomId)
     return room ? <RoomDetailModal room={room} rooms={visibleRooms} residents={visibleResidents} onClose={closeModal} onAssign={bed => setModal({ type: 'add-resident', room: room.number, bed })} onEditRoom={roomId => setModal({ type: 'edit-room', roomId })} onViewResident={openResident} onDelete={deleteRoom} /> : null
@@ -743,7 +815,7 @@ function Workspace() {
       {sidebarOpen && <button className="sidebar-overlay" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
       <aside className={`sidebar ${sidebarOpen ? 'is-open' : ''}`}>
         <button className="brand" onClick={() => navigate('Overview')} aria-label="Vighnaharta Boys home">
-          <span className="brand-mark"><House size={23} strokeWidth={2.2} /></span>
+          <span className="brand-mark"><Crown size={21} strokeWidth={2.3} /></span>
           <span className="brand-copy"><strong>vighnaharta</strong><small>BOYS PG</small></span>
         </button>
         <button className="mobile-sidebar-close icon-button" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={20} /></button>
@@ -767,10 +839,17 @@ function Workspace() {
           <button className="mobile-menu-button icon-button" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button>
           <div className="breadcrumb"><span>Vighnaharta Boys</span><i>/</i><strong>{page}</strong></div>
 
+          <nav className="pill-dock" aria-label="Quick navigation">
+            <button type="button" className={`pill-dock-btn ${page === 'Overview' ? 'is-active' : ''}`} onClick={() => navigate('Overview')} aria-label="Dashboard overview" title="Overview"><Home size={17} /></button>
+            <button type="button" className={`pill-dock-btn ${query ? 'is-active' : ''}`} onClick={() => searchInputRef.current?.focus()} aria-label="Quick search" title="Search (⌘K)"><Search size={17} /></button>
+            <button type="button" className={`pill-dock-btn ${page === 'Inquiries' ? 'is-active' : ''}`} onClick={() => navigate('Inquiries')} aria-label="Inquiries" title="Inquiries"><MessageSquareText size={17} /></button>
+            <button type="button" className={`pill-dock-btn ${page === 'Settings' ? 'is-active' : ''}`} onClick={() => navigate('Settings')} aria-label="Settings" title="Settings"><Settings size={17} /></button>
+          </nav>
+
           <div className="topbar-actions">
             <div className="global-search" data-dropdown>
               <Search size={17} />
-              <input value={search} onChange={event => setSearch(event.target.value)} onFocus={() => { setNotificationsOpen(false); setProfileOpen(false) }} placeholder="Search tenants, rooms, inquiries..." aria-label="Search tenants, rooms, and inquiries" />
+              <input ref={searchInputRef} value={search} onChange={event => setSearch(event.target.value)} onFocus={() => { setNotificationsOpen(false); setProfileOpen(false) }} placeholder="Search tenants, rooms, inquiries..." aria-label="Search tenants, rooms, and inquiries" />
               <kbd>⌘ K</kbd>
               {query && <div className="search-results">
                 {!residentResults.length && !roomResults.length && !inquiryResults.length && <div className="search-empty">No matches for “{search}”</div>}

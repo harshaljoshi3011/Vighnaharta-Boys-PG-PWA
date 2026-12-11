@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Bell, Building2, Check, Mail, MapPin, Phone, Save, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
+import { Bell, Building2, Check, Crown, Mail, MapPin, Phone, Save, ShieldCheck, UserRound } from 'lucide-react'
 import { PROPERTIES, type AppSettings } from '../data'
 import { PageHeader, Toggle } from '../components/ui'
 
@@ -41,7 +41,7 @@ export default function SettingsPage({ settings, onSave, notify }: { settings: A
 
         <aside className="settings-sidebar">
           <section className="panel plan-card">
-            <span className="plan-icon"><Sparkles size={24} /></span><span className="plan-label">Vighnaharta Pro</span><h3>Everything your PG needs</h3><p>One workspace for residents, rooms, rent, and support.</p>
+            <span className="plan-icon"><Crown size={24} /></span><span className="plan-label">Vighnaharta Pro</span><h3>Everything your PG needs</h3><p>One workspace for residents, rooms, rent, and support.</p>
             <ul><li><Check size={15} /> Unlimited tenants</li><li><Check size={15} /> Rent & occupancy summaries</li><li><Check size={15} /> Inquiry follow-ups</li><li><Check size={15} /> Room & bed management</li></ul>
             <span className="plan-status"><ShieldCheck size={14} /> Active workspace</span>
           </section>

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, BedDouble, CalendarDays, CheckCircle2, Clock3, CreditCard, LogOut, Mail, MapPin, MessageCircle, Pencil, Phone, Send, Trash2, Upload } from 'lucide-react'
-import { AADHAAR_UPLOAD_REQUEST, PROPERTIES, PAYMENT_UPI_ID, createNewTenantMessage, createRentReminder, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getNextRentDueDate, getRentMonthOptions, getResidentRoomLabel, getUpiPaymentUrl, getWhatsAppUrl, normalizeRentDueDate, type AppSettings, type Inquiry, type InquiryStatus, type Payment, type PropertyName, type Resident, type Room } from '../data'
+import { ArrowRight, BedDouble, CalendarDays, CheckCircle2, Clock3, Copy, CreditCard, Download, LogOut, Mail, MapPin, MessageCircle, Pencil, Phone, QrCode, Send, ShieldCheck, Trash2, Upload } from 'lucide-react'
+import { AADHAAR_UPLOAD_REQUEST, INITIAL_PAYMENT_CONFIG, PROPERTIES, PAYMENT_UPI_ID, buildPaymentReferenceCode, createNewTenantMessage, createPaymentReceiptMessage, createRentReminder, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getNextRentDueDate, getRentMonthOptions, getResidentRoomLabel, getUpiPaymentUrl, getWhatsAppUrl, isValidReferenceId, isValidUpiId, normalizeRentDueDate, type AppSettings, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Payment, type PaymentConfig, type PaymentMethod, type PropertyName, type Resident, type Room } from '../data'
+import { buildPaymentCardBlob, buildReceiptCardBlob, copyImageBlobToClipboard, downloadImageBlob } from '../paymentCard'
 import { Avatar, Modal, StatusBadge } from './ui'
 import { ResidentDocuments } from './ResidentDocuments'
 
@@ -346,29 +347,75 @@ export function InquiryFormModal({ rooms, inquiry, initialProperty, onClose, onS
   )
 }
 
-export function PaymentModal({ residents, initialResidentId, onClose, onRecord }: {
+export function PaymentModal({ residents, paymentConfig = INITIAL_PAYMENT_CONFIG, initialResidentId, initialMonth, onClose, onRecord }: {
   residents: Resident[]
+  paymentConfig?: PaymentConfig
   initialResidentId?: string
+  initialMonth?: string
   onClose: () => void
-  onRecord: (payment: Payment) => void
+  onRecord: (payment: Payment, options?: { autoSendReceipt?: boolean }) => void
 }) {
-  const dueResidents = residents.filter(resident => resident.rentStatus !== 'Paid')
+  const dueResidents = residents.filter(resident => resident.rentStatus !== 'Paid' || resident.id === initialResidentId)
   const options = dueResidents.length ? dueResidents : residents
   const firstResident = residents.find(resident => resident.id === initialResidentId) ?? options[0]
   const [residentId, setResidentId] = useState(firstResident?.id ?? '')
   const [amount, setAmount] = useState(String(firstResident?.rent ?? 0))
-  const [month, setMonth] = useState(getCurrentRentMonth)
-  const [method, setMethod] = useState<Payment['method']>('UPI')
+  const [month, setMonth] = useState(initialMonth ?? getCurrentRentMonth())
+  const [method, setMethod] = useState<PaymentMethod>(paymentConfig.scannerDataUrl ? 'UPI QR' : 'UPI')
   const [paidOn, setPaidOn] = useState(today())
+  const [referenceId, setReferenceId] = useState('')
+  const [verifiedChecked, setVerifiedChecked] = useState(false)
+  const [sendWhatsAppReceipt, setSendWhatsAppReceipt] = useState(paymentConfig.autoReceiptWhatsApp ?? true)
+  const [showScanner, setShowScanner] = useState(false)
+  const [formError, setFormError] = useState('')
+
+  const selectedResident = residents.find(item => item.id === residentId)
+  const activeUpi = isValidUpiId(paymentConfig.upiId) ? paymentConfig.upiId.trim() : PAYMENT_UPI_ID
+  const isDigitalMethod = method !== 'Cash'
+  const requiresRef = paymentConfig.requireReferenceId && isDigitalMethod
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!residentId) return
-    onRecord({ id: `PAY-${Date.now()}`, residentId, month, amount: Number(amount), paidOn, method, status: 'Paid' })
+    const trimmedRef = referenceId.trim()
+    if (requiresRef && !isValidReferenceId(trimmedRef)) {
+      setFormError('Enter a valid 6–36 character Transaction / UTR Reference ID to verify digital payment.')
+      return
+    }
+    if (trimmedRef && !isValidReferenceId(trimmedRef)) {
+      setFormError('Reference ID must be 6–36 letters, numbers, dashes, or underscores.')
+      return
+    }
+    if (!verifiedChecked) {
+      setFormError('Please confirm that you verified the received payment before marking the tenant Paid.')
+      return
+    }
+    setFormError('')
+    const payment: Payment = {
+      id: `PAY-${Date.now()}`,
+      residentId,
+      month,
+      amount: Number(amount),
+      paidOn,
+      method,
+      status: 'Paid',
+      referenceId: trimmedRef || (selectedResident ? buildPaymentReferenceCode(selectedResident, month) : undefined),
+      verified: true,
+      verifiedAt: new Date().toISOString(),
+    }
+    const canAutoSend = Boolean(sendWhatsAppReceipt && selectedResident?.phone)
+    if (canAutoSend && selectedResident) {
+      const receiptText = createPaymentReceiptMessage(selectedResident, payment, paymentConfig)
+      window.open(getWhatsAppUrl(selectedResident.phone, receiptText), '_blank', 'noopener,noreferrer')
+      void buildReceiptCardBlob(selectedResident, payment, paymentConfig).then(blob => {
+        if (blob) void copyImageBlobToClipboard(blob)
+      })
+    }
+    onRecord(payment, { autoSendReceipt: canAutoSend })
   }
 
   return (
-    <Modal title="Record rent payment" description="Update a resident’s rent and generate a payment entry." onClose={onClose}>
+    <Modal title="Verify & mark tenant paid" description="Confirm payment mode and transaction reference before settling this tenant’s rent." onClose={onClose} size="lg">
       <form onSubmit={submit} className="form-stack">
         <div className="form-grid">
           <label className="form-field form-field-full"><span>Resident <b>*</b></span>
@@ -376,6 +423,7 @@ export function PaymentModal({ residents, initialResidentId, onClose, onRecord }
               setResidentId(event.target.value)
               const resident = residents.find(item => item.id === event.target.value)
               if (resident) setAmount(String(resident.rent))
+              setFormError('')
             }} required>
               <option value="">Select resident</option>
               {options.map(resident => <option key={resident.id} value={resident.id}>{resident.name} · {getResidentRoomLabel(resident)} · {formatCurrency(resident.rent)}</option>)}
@@ -383,34 +431,256 @@ export function PaymentModal({ residents, initialResidentId, onClose, onRecord }
           </label>
           <label className="form-field"><span>Amount received (₹) <b>*</b></span><input className="form-control" type="number" min="1" value={amount} onChange={event => setAmount(event.target.value)} required /></label>
           <label className="form-field"><span>Rent month <b>*</b></span><select className="form-control" value={month} onChange={event => setMonth(event.target.value)}>{getRentMonthOptions().map(item => <option key={item}>{item}</option>)}</select></label>
-          <label className="form-field"><span>Payment method</span><select className="form-control" value={method} onChange={event => setMethod(event.target.value as Payment['method'])}><option>UPI</option><option>Bank transfer</option><option>Cash</option><option>Card</option></select></label>
-          <label className="form-field"><span>Payment date</span><input className="form-control" type="date" value={paidOn} onChange={event => setPaidOn(event.target.value)} required /></label>
+          <label className="form-field"><span>Safe payment mode <b>*</b></span><select className="form-control" value={method} onChange={event => { setMethod(event.target.value as PaymentMethod); setFormError('') }}><option value="UPI QR">UPI QR Scanner (Verified)</option><option value="UPI">UPI ID Transfer</option><option value="Bank transfer">Bank transfer (IMPS / NEFT)</option><option value="Cash">Cash (In-person receipt)</option><option value="Card">Card</option></select></label>
+          <label className="form-field"><span>Payment date <b>*</b></span><input className="form-control" type="date" value={paidOn} onChange={event => setPaidOn(event.target.value)} required /></label>
+          <label className="form-field form-field-full">
+            <span>UTR / Transaction Reference ID {requiresRef ? <b>*</b> : '(optional)'}</span>
+            <input
+              className="form-control"
+              value={referenceId}
+              onChange={event => { setReferenceId(event.target.value); setFormError('') }}
+              placeholder={isDigitalMethod ? 'e.g. 432981029384 (12-digit UTR or UPI ref)' : 'Optional cash receipt reference'}
+              required={requiresRef}
+            />
+            <small>{requiresRef ? 'Required under Safe Payment Mode to prevent duplicate or accidental Paid entries.' : 'Optional receipt note for audit trail.'}</small>
+          </label>
         </div>
-        <div className="payment-confirm"><CreditCard size={20} /><div><strong>Payment will be marked as received</strong><span>The resident’s current rent status will also be updated.</span></div></div>
-        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Cancel</button><button type="submit" className="button button-primary">Record payment <ArrowRight size={16} /></button></div>
+
+        {(paymentConfig.scannerDataUrl || activeUpi) && (
+          <div className="payment-desk-qr-bar">
+            <div>
+              <strong>Verified desk UPI: {activeUpi}</strong>
+              <small>Payee: {paymentConfig.payeeName || 'Vighnaharta Boys PG'}</small>
+            </div>
+            <button type="button" className="button button-secondary button-small" onClick={() => setShowScanner(v => !v)}>
+              <QrCode size={14} /> {showScanner ? 'Hide QR' : 'Show QR Scanner'}
+            </button>
+          </div>
+        )}
+
+        {showScanner && (
+          <div className="payment-desk-qr-preview">
+            {paymentConfig.scannerDataUrl
+              ? <img src={paymentConfig.scannerDataUrl} alt="Verified PG UPI QR Scanner" />
+              : <div className="payment-qr-fallback"><QrCode size={32} /><strong>{activeUpi}</strong><span>No QR image uploaded yet — add one in Payments → UPI &amp; Scanner Setup.</span></div>}
+          </div>
+        )}
+
+        <label className="message-option">
+          <input type="checkbox" checked={verifiedChecked} onChange={event => { setVerifiedChecked(event.target.checked); setFormError('') }} />
+          <span>
+            <strong>Safe verification confirmation</strong>
+            <small>I have verified that {formatCurrency(Number(amount || 0))} was received in my account via {method} before marking {selectedResident?.name ?? 'this tenant'} as Paid.</small>
+          </span>
+        </label>
+
+        <label className="message-option">
+          <input type="checkbox" checked={sendWhatsAppReceipt} onChange={event => setSendWhatsAppReceipt(event.target.checked)} disabled={!selectedResident?.phone} />
+          <span>
+            <strong>Send automatic receipt on tenant’s WhatsApp</strong>
+            <small>{selectedResident?.phone ? `Automatically opens WhatsApp for ${selectedResident.phone} with the verified Paid receipt and copies the PNG receipt card.` : 'Add a phone number to this tenant to enable WhatsApp receipt delivery.'}</small>
+          </span>
+        </label>
+
+        {formError && <p className="auth-message auth-message-error" role="alert">{formError}</p>}
+        <div className="payment-confirm"><ShieldCheck size={20} /><div><strong>Protected payment settlement</strong><span>Logs verified payment mode, reference ID, and marks the tenant Paid for {month}.</span></div></div>
+        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Cancel</button><button type="submit" className="button button-primary">Confirm &amp; Mark Paid <ArrowRight size={16} /></button></div>
       </form>
     </Modal>
   )
 }
 
-export function WhatsAppReminderModal({ resident, onClose }: { resident: Resident; onClose: () => void }) {
-  const [message, setMessage] = useState(() => createRentReminder(resident))
+export function PaymentReceiptModal({ resident, payment, paymentConfig = INITIAL_PAYMENT_CONFIG, onReceiptSent, onClose, notify }: {
+  resident: Resident
+  payment: Payment
+  paymentConfig?: PaymentConfig
+  onReceiptSent?: (paymentId: string) => void
+  onClose: () => void
+  notify?: (message: string) => void
+}) {
+  const [message, setMessage] = useState(() => createPaymentReceiptMessage(resident, payment, paymentConfig))
+  const [busyAction, setBusyAction] = useState<'download' | 'send' | null>(null)
+
+  const handleDownloadReceiptPng = async () => {
+    setBusyAction('download')
+    try {
+      const blob = await buildReceiptCardBlob(resident, payment, paymentConfig)
+      if (blob) {
+        downloadImageBlob(blob, `${payment.id.toLowerCase()}-receipt.png`)
+        notify?.(`Downloaded PNG receipt for ${resident.name}`)
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleSendReceiptWhatsApp = async () => {
+    setBusyAction('send')
+    try {
+      const blob = await buildReceiptCardBlob(resident, payment, paymentConfig)
+      if (blob && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
+        const file = new File([blob], `${payment.id}-receipt.png`, { type: 'image/png' })
+        if (navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: `${resident.property} Rent Receipt — ${payment.month}`,
+              text: message,
+            })
+            onReceiptSent?.(payment.id)
+            return
+          } catch (error) {
+            if (error instanceof Error && error.name === 'AbortError') return
+          }
+        }
+      }
+      const copied = blob ? await copyImageBlobToClipboard(blob) : false
+      window.open(getWhatsAppUrl(resident.phone, message), '_blank', 'noopener,noreferrer')
+      onReceiptSent?.(payment.id)
+      if (copied) {
+        notify?.('PNG receipt card copied to clipboard — press Ctrl+V in WhatsApp to attach it!')
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   return (
-    <Modal title="WhatsApp rent reminder" description={`Prepare a friendly payment follow-up for ${resident.name}.`} onClose={onClose} size="lg">
+    <Modal title="Official rent payment receipt" description={`Verified receipt for ${resident.name} (${payment.month}).`} onClose={onClose} size="lg">
       <div className="form-stack">
         <div className="reminder-recipient">
           <Avatar name={resident.name} size="lg" />
-          <div><strong>{resident.name}</strong><span>{resident.property} · {getResidentRoomLabel(resident)}</span><small>{resident.phone}</small></div>
+          <div>
+            <strong>{resident.name}</strong>
+            <span>{resident.property} · {getResidentRoomLabel(resident)}</span>
+            <small>{resident.phone || 'No phone'} · Receipt {payment.id}</small>
+          </div>
+          <StatusBadge status="Paid" />
+        </div>
+
+        <div className="detail-rent-card" style={{ marginTop: 0 }}>
+          <div>
+            <span>Amount paid · {payment.method}</span>
+            <strong>{formatCurrency(payment.amount)}</strong>
+            <small className="muted">Paid on {formatDate(payment.paidOn)}{payment.referenceId ? ` · Ref ${payment.referenceId}` : ''}</small>
+          </div>
+          <span className="payment-safe-chip"><ShieldCheck size={14} /> Paid &amp; Verified</span>
+        </div>
+
+        <label className="form-field"><span>WhatsApp receipt message</span><textarea className="form-control reminder-message" value={message} onChange={event => setMessage(event.target.value)} rows={11} required /></label>
+        <div className="reminder-note"><CheckCircle2 size={18} /><span>{payment.receiptSentAt ? `Receipt opened for WhatsApp on ${new Date(payment.receiptSentAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}. You can resend or download the PNG receipt anytime.` : 'Send this verified receipt to the tenant on WhatsApp or download the PNG receipt card.'}</span></div>
+        <div className="form-actions form-actions-wrap">
+          <button type="button" className="button button-secondary" onClick={onClose}>Done</button>
+          <button type="button" className="button button-secondary" disabled={busyAction !== null} onClick={() => { void handleDownloadReceiptPng() }}><Download size={15} /> Download PNG Receipt</button>
+          <button type="button" className="button button-whatsapp" disabled={!resident.phone || busyAction !== null} onClick={() => { void handleSendReceiptWhatsApp() }}><Send size={15} /> Send Receipt on WhatsApp</button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export function WhatsAppReminderModal({ resident, paymentConfig = INITIAL_PAYMENT_CONFIG, month = getCurrentRentMonth(), onDispatchLogged, onMarkPaid, onClose, notify }: {
+  resident: Resident
+  paymentConfig?: PaymentConfig
+  month?: string
+  onDispatchLogged?: (residentId: string, month: string, channel: MonthlyDispatchEntry['channel']) => void
+  onMarkPaid?: () => void
+  onClose: () => void
+  notify?: (message: string) => void
+}) {
+  const referenceCode = buildPaymentReferenceCode(resident, month)
+  const [message, setMessage] = useState(() => createRentReminder(resident, paymentConfig, { month, referenceCode }))
+  const [busyAction, setBusyAction] = useState<'download' | 'send' | null>(null)
+  const activeUpi = isValidUpiId(paymentConfig.upiId) ? paymentConfig.upiId.trim() : PAYMENT_UPI_ID
+  const payeeName = paymentConfig.payeeName.trim() || resident.property
+
+  const copyUpi = async () => {
+    try {
+      await navigator.clipboard.writeText(activeUpi)
+      notify?.(`Copied UPI ID: ${activeUpi}`)
+    } catch {
+      notify?.(`UPI ID: ${activeUpi}`)
+    }
+  }
+
+  const handleDownloadSlip = async () => {
+    setBusyAction('download')
+    try {
+      const blob = await buildPaymentCardBlob(resident, paymentConfig, month, referenceCode)
+      if (blob) {
+        downloadImageBlob(blob, `${resident.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${month.toLowerCase().replace(/\s+/g, '-')}-qr.png`)
+        onDispatchLogged?.(resident.id, month, 'Downloaded')
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleSendScannerAndMessage = async () => {
+    setBusyAction('send')
+    try {
+      const blob = await buildPaymentCardBlob(resident, paymentConfig, month, referenceCode)
+      if (blob && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
+        const file = new File([blob], `${referenceCode}-scanner.png`, { type: 'image/png' })
+        if (navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: `${resident.property} Rent Payment — ${month}`,
+              text: message,
+            })
+            onDispatchLogged?.(resident.id, month, 'Share')
+            return
+          } catch (error) {
+            if (error instanceof Error && error.name === 'AbortError') return
+          }
+        }
+      }
+      const copied = blob ? await copyImageBlobToClipboard(blob) : false
+      window.open(getWhatsAppUrl(resident.phone, message), '_blank', 'noopener,noreferrer')
+      onDispatchLogged?.(resident.id, month, 'WhatsApp')
+      if (copied) {
+        notify?.('Scanner card copied to clipboard — press Ctrl+V in WhatsApp to attach it with the message!')
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  return (
+    <Modal title="Send 1st-of-month scanner & payment message" description={`Send the verified QR scanner card and rent payment message to ${resident.name} for ${month}.`} onClose={onClose} size="lg">
+      <div className="form-stack">
+        <div className="reminder-recipient">
+          <Avatar name={resident.name} size="lg" />
+          <div><strong>{resident.name}</strong><span>{resident.property} · {getResidentRoomLabel(resident)}</span><small>{resident.phone} · Ref: {referenceCode}</small></div>
           <StatusBadge status={resident.rentStatus} />
         </div>
-        <div className="reminder-payment-link">
-          <span className="reminder-payment-icon"><CreditCard size={18} /></span>
-          <div><strong>UPI payment</strong><span>{PAYMENT_UPI_ID} · {formatCurrency(resident.rent)}</span></div>
-          <a className="button button-secondary button-small" href={getUpiPaymentUrl(resident)}>Open UPI app</a>
+
+        <div className="scanner-dispatch-preview">
+          <div className="scanner-dispatch-qr">
+            {paymentConfig.scannerDataUrl
+              ? <img src={paymentConfig.scannerDataUrl} alt="Official UPI QR Scanner" />
+              : <div className="scanner-dispatch-placeholder"><QrCode size={28} /><span>No QR image uploaded</span></div>}
+          </div>
+          <div className="scanner-dispatch-meta">
+            <span className="hero-kicker"><span /> Verified Safe Mode</span>
+            <strong>{payeeName}</strong>
+            <small>UPI ID: {activeUpi}</small>
+            <small>Amount: {formatCurrency(resident.rent)} {paymentConfig.lockExactAmount ? '(Amount locked)' : ''}</small>
+            <div className="scanner-dispatch-mini-actions">
+              <button type="button" className="button button-secondary button-small" onClick={() => { void copyUpi() }}><Copy size={13} /> Copy UPI</button>
+              <a className="button button-secondary button-small" href={getUpiPaymentUrl(resident, paymentConfig, referenceCode)}>Open UPI app</a>
+            </div>
+          </div>
         </div>
-        <label className="form-field"><span>Reminder message</span><textarea className="form-control reminder-message" value={message} onChange={event => setMessage(event.target.value)} rows={11} required /></label>
-        <div className="reminder-note"><MessageCircle size={18} /><span>WhatsApp opens with this message and UPI payment link ready to review. Nothing is sent automatically.</span></div>
-        <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Cancel</button><a className="button button-whatsapp" href={getWhatsAppUrl(resident.phone, message)} target="_blank" rel="noreferrer"><Send size={16} /> Open WhatsApp</a></div>
+
+        <label className="form-field"><span>1st-of-month payment message</span><textarea className="form-control reminder-message" value={message} onChange={event => setMessage(event.target.value)} rows={10} required /></label>
+        <div className="reminder-note"><ShieldCheck size={18} /><span>Includes payee verification, unique reference <strong>{referenceCode}</strong>, and UTR reply prompt. Once payment is received, click <strong>Mark Tenant Paid</strong>.</span></div>
+        <div className="form-actions form-actions-wrap">
+          {onMarkPaid && <button type="button" className="button button-secondary" onClick={onMarkPaid}><CheckCircle2 size={15} /> Mark Tenant Paid</button>}
+          <button type="button" className="button button-secondary" disabled={busyAction !== null} onClick={() => { void handleDownloadSlip() }}><Download size={15} /> Download Scanner PNG</button>
+          <button type="button" className="button button-whatsapp" disabled={busyAction !== null} onClick={() => { void handleSendScannerAndMessage() }}><Send size={15} /> Send Scanner &amp; WhatsApp</button>
+        </div>
       </div>
     </Modal>
   )

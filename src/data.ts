@@ -88,14 +88,40 @@ export interface DeletedRecord {
   deletedAt: string
 }
 
+export type PaymentMethod = 'UPI QR' | 'UPI' | 'Bank transfer' | 'Cash' | 'Card' | 'Manual'
+
 export interface Payment {
   id: string
   residentId: string
   month: string
   amount: number
   paidOn: string | null
-  method: 'UPI' | 'Bank transfer' | 'Cash' | 'Card' | 'Manual'
+  method: PaymentMethod
   status: PaymentStatus
+  referenceId?: string
+  verified?: boolean
+  verifiedAt?: string
+  receiptSentAt?: string
+}
+
+export interface PaymentConfig {
+  upiId: string
+  payeeName: string
+  scannerDataUrl: string
+  scannerFileName: string
+  scannerUpdatedAt: string
+  requireReferenceId: boolean
+  lockExactAmount: boolean
+  firstOfMonthReminder: boolean
+  autoReceiptWhatsApp: boolean
+}
+
+export interface MonthlyDispatchEntry {
+  residentId: string
+  month: string
+  sentAt: string
+  channel: 'WhatsApp' | 'Share' | 'Downloaded'
+  referenceCode: string
 }
 
 export type InquiryStatus = 'New' | 'Contacted' | 'Visit Scheduled' | 'Converted' | 'Closed'
@@ -245,30 +271,113 @@ export const downloadCsv = (filename: string, rows: (string | number)[][]) => {
 
 export const PAYMENT_UPI_ID = 'unknown1132@ybl'
 
-export const createRentReminder = (resident: Resident) => [
-  `Hello ${resident.name.split(' ')[0]},`,
-  '',
-  `This is a friendly rent reminder from ${resident.property}.`,
-  resident.room ? `Room: ${resident.room}` : 'Room: Not assigned',
-  ...(resident.room && resident.bed ? [`Bed: ${String(resident.bed).padStart(2, '0')}`] : []),
-  `Amount due: ${formatCurrency(resident.rent)}`,
-  `Due date: ${formatDate(resident.dueDate)}`,
-  '',
-  'Our records show that your rent is still pending. Please complete the payment at your earliest convenience.',
-  '',
-  `Pay via UPI: ${PAYMENT_UPI_ID}`,
-  `UPI payment link: ${getUpiPaymentUrl(resident)}`,
-  '',
-  'Thank you.',
-].join('\n')
+export const INITIAL_PAYMENT_CONFIG: PaymentConfig = {
+  upiId: PAYMENT_UPI_ID,
+  payeeName: 'Vighnaharta Boys PG',
+  scannerDataUrl: '',
+  scannerFileName: '',
+  scannerUpdatedAt: '',
+  requireReferenceId: true,
+  lockExactAmount: true,
+  firstOfMonthReminder: true,
+  autoReceiptWhatsApp: true,
+}
 
-export const getUpiPaymentUrl = (resident: Resident) => {
+export const isValidUpiId = (value: string) => /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/.test(value.trim())
+
+export const isValidReferenceId = (value: string) => /^[a-zA-Z0-9\-_]{6,36}$/.test(value.trim())
+
+export const buildPaymentReferenceCode = (resident: Resident, month: string) => {
+  const parsed = new Date(`${month} 1`)
+  const ym = Number.isNaN(parsed.getTime())
+    ? new Date().toISOString().slice(0, 7).replace('-', '')
+    : `${parsed.getFullYear()}${String(parsed.getMonth() + 1).padStart(2, '0')}`
+  const suffix = resident.id.replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase() || '0001'
+  return `VBP-${ym}-${suffix}`
+}
+
+export const getFirstOfMonthDateLabel = (month = getCurrentRentMonth()) => `1st ${month}`
+
+export const createRentReminder = (
+  resident: Resident,
+  config: PaymentConfig = INITIAL_PAYMENT_CONFIG,
+  options?: { month?: string; referenceCode?: string },
+) => {
+  const month = options?.month ?? getCurrentRentMonth()
+  const activeUpi = isValidUpiId(config.upiId) ? config.upiId.trim() : PAYMENT_UPI_ID
+  const payeeName = config.payeeName.trim() || resident.property
+  const refCode = options?.referenceCode ?? buildPaymentReferenceCode(resident, month)
+  const hasScanner = Boolean(config.scannerDataUrl)
+
+  return [
+    `Hello ${resident.name.split(' ')[0]},`,
+    '',
+    `Monthly rent notice for ${month} (Due: 1st ${month}) from ${resident.property}.`,
+    resident.room ? `Room: ${resident.room}` : 'Room: Not assigned',
+    ...(resident.room && resident.bed ? [`Bed: ${String(resident.bed).padStart(2, '0')}`] : []),
+    `Amount due: ${formatCurrency(resident.rent)}`,
+    `Reference ID: ${refCode}`,
+    '',
+    hasScanner
+      ? 'Please scan the attached official QR Scanner or pay securely via the verified UPI details below:'
+      : 'Please pay securely via the verified UPI details below:',
+    `Payee Name: ${payeeName}`,
+    `Verified UPI ID: ${activeUpi}`,
+    `Verified UPI link: ${getUpiPaymentUrl(resident, config, refCode)}`,
+    '',
+    `Safety Check: Confirm payee "${payeeName}" and amount ${formatCurrency(resident.rent)} before approving.`,
+    'Once paid, please share your payment screenshot or 12-digit UTR / Transaction ID in this chat so we can verify and mark your rent as Paid.',
+    '',
+    'Thank you.',
+  ].join('\n')
+}
+
+export const createPaymentReceiptMessage = (
+  resident: Resident,
+  payment: Payment,
+  config: PaymentConfig = INITIAL_PAYMENT_CONFIG,
+) => {
+  const payeeName = config.payeeName.trim() || resident.property
+  const activeUpi = isValidUpiId(config.upiId) ? config.upiId.trim() : PAYMENT_UPI_ID
+  return [
+    `OFFICIAL RENT PAYMENT RECEIPT — ${resident.property}`,
+    '',
+    `Hello ${resident.name.split(' ')[0]},`,
+    'Your rent payment has been received and verified.',
+    '',
+    `Receipt No: ${payment.id}`,
+    `Tenant: ${resident.name}`,
+    `Room: ${getResidentRoomLabel(resident)}`,
+    `Rent Month: ${payment.month}`,
+    `Amount Paid: ${formatCurrency(payment.amount)}`,
+    `Payment Date: ${formatDate(payment.paidOn)}`,
+    `Payment Mode: ${payment.method}`,
+    `Transaction / Ref ID: ${payment.referenceId || 'Verified'}`,
+    `Payee / UPI: ${payeeName} (${activeUpi})`,
+    'Status: PAID & VERIFIED',
+    '',
+    'Thank you for your timely payment!',
+    `${payeeName}`,
+  ].join('\n')
+}
+
+export const getUpiPaymentUrl = (
+  resident: Resident,
+  config: PaymentConfig = INITIAL_PAYMENT_CONFIG,
+  referenceCode?: string,
+) => {
+  const activeUpi = isValidUpiId(config.upiId) ? config.upiId.trim() : PAYMENT_UPI_ID
+  const payeeName = config.payeeName.trim() || resident.property
+  const noteParts = [
+    resident.room ? `Rent Room ${resident.room}${resident.bed ? ` Bed ${String(resident.bed).padStart(2, '0')}` : ''}` : 'PG Rent',
+    referenceCode ?? buildPaymentReferenceCode(resident, getCurrentRentMonth()),
+  ]
   const params = new URLSearchParams({
-    pa: PAYMENT_UPI_ID,
-    pn: resident.property,
-    am: resident.rent.toFixed(2),
+    pa: activeUpi,
+    pn: payeeName,
+    ...(config.lockExactAmount ? { am: resident.rent.toFixed(2) } : {}),
     cu: 'INR',
-    tn: resident.room ? `Rent payment - Room ${resident.room}${resident.bed ? ` Bed ${String(resident.bed).padStart(2, '0')}` : ''}` : 'Rent payment',
+    tn: noteParts.join(' | '),
   })
   return `upi://pay?${params.toString()}`
 }

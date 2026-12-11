@@ -1,5 +1,5 @@
 import { useEffect, type CSSProperties, type ReactNode } from 'react'
-import { ArrowUpRight, Inbox, X } from 'lucide-react'
+import { ArrowUpRight, Check, Inbox, X } from 'lucide-react'
 
 export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   const initials = name.split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase()
@@ -129,7 +129,7 @@ export function EmptyState({ title, description, action }: { title: string; desc
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (checked: boolean) => void; label: string }) {
   return (
     <button type="button" className={`toggle ${checked ? 'is-on' : ''}`} role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}>
-      <span />
+      <span>{checked && <Check size={11} strokeWidth={3} />}</span>
     </button>
   )
 }

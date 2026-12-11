@@ -1,0 +1,5 @@
+[functions.phonepe-create-order]
+verify_jwt = true
+
+[functions.phonepe-webhook]
+verify_jwt = false
