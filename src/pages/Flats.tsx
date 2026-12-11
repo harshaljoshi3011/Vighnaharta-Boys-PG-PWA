@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { ArrowRight, BedDouble, DoorOpen, Home, Pencil, Plus, Search, Trash2, UserPlus, Users } from 'lucide-react'
 import { formatCurrency, getFlatBedNumbers, getOrderedFlatRooms, type PropertyName, type Resident, type Room } from '../data'
-import { EmptyState, PageHeader, StatCard, StatusBadge } from '../components/ui'
+import { EmptyState, GlassSelect, PageHeader, StatCard, StatusBadge } from '../components/ui'
 
 interface FlatsProps {
   rooms: Room[]
@@ -60,7 +60,15 @@ export default function Flats({ rooms, residents, selectedProperty, onCreateFlat
           <div className="flat-property-label"><span className="flat-icon"><Home size={18} /></span><span><strong>Vighnaharta Boys</strong><small>{flatCount} {flatCount === 1 ? 'flat' : 'flats'} · {scopedRooms.length} rooms</small></span></div>
           <div className="filter-row">
             <label className="search-field"><Search size={17} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search flats or rooms..." aria-label="Search flats" />{search && <button onClick={() => setSearch('')} aria-label="Clear search">×</button>}</label>
-            <select className="filter-select" value={floor} onChange={event => setFloor(event.target.value)} aria-label="Filter flats by floor"><option value="All">All floors</option>{floors.map(item => <option key={item} value={item}>Floor {item}</option>)}</select>
+            <GlassSelect
+              value={floor}
+              options={[
+                { value: 'All', label: 'All floors' },
+                ...floors.map(item => ({ value: String(item), label: `Floor ${item}` })),
+              ]}
+              onChange={setFloor}
+              ariaLabel="Filter flats by floor"
+            />
           </div>
         </div>
 

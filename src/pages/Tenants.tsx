@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { CheckCircle2, Clock3, Download, Eye, LogOut, Pencil, Plus, Search, Trash2, Users } from 'lucide-react'
 import { downloadCsv, formatCurrency, formatDate, type PropertyName, type Resident, type Room } from '../data'
-import { EmptyState, PageHeader, StatCard, StatusBadge } from '../components/ui'
+import { EmptyState, GlassSelect, PageHeader, StatCard, StatusBadge } from '../components/ui'
 
 interface TenantsProps {
   residents: Resident[]
@@ -92,7 +92,16 @@ export default function Tenants({ residents, rooms, selectedProperty, onAdd, onV
           <div><h2 className="panel-title">All tenants</h2><p className="panel-subtitle">{filtered.length} {filtered.length === 1 ? 'tenant' : 'tenants'} in this view</p></div>
           <div className="filter-row">
             <label className="search-field"><Search size={17} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search tenants..." aria-label="Search tenants" />{search && <button onClick={() => setSearch('')} aria-label="Clear search">×</button>}</label>
-            <select className="filter-select" value={status} onChange={event => setStatus(event.target.value as 'All' | Resident['status'])} aria-label="Filter tenants by status"><option value="All">All status</option><option value="Active">Active</option><option value="Inactive">Left</option></select>
+            <GlassSelect
+              value={status}
+              options={[
+                { value: 'All', label: 'All status' },
+                { value: 'Active', label: 'Active' },
+                { value: 'Inactive', label: 'Left' },
+              ]}
+              onChange={setStatus}
+              ariaLabel="Filter tenants by status"
+            />
           </div>
         </div>
 

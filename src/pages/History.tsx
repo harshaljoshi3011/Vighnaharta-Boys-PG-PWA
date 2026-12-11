@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { DoorOpen, Home, Users } from 'lucide-react'
+import { DoorOpen, Home, ReceiptIndianRupee, Users } from 'lucide-react'
 import { type DeletedRecord, type DeletedRecordCategory } from '../data'
 import { EmptyState, PageHeader } from '../components/ui'
 
@@ -9,6 +9,7 @@ const CATEGORY_ICONS = {
   Room: DoorOpen,
   Flat: Home,
   Tenant: Users,
+  Expense: ReceiptIndianRupee,
 }
 
 export default function History({ records }: { records: DeletedRecord[] }) {
@@ -16,7 +17,7 @@ export default function History({ records }: { records: DeletedRecord[] }) {
   const filteredRecords = records
     .filter(record => filter === 'All' || record.category === filter)
     .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
-  const categories: HistoryFilter[] = ['All', 'Room', 'Flat', 'Tenant']
+  const categories: HistoryFilter[] = ['All', 'Room', 'Flat', 'Tenant', 'Expense']
   const countFor = (category: HistoryFilter) => category === 'All'
     ? records.length
     : records.filter(record => record.category === category).length

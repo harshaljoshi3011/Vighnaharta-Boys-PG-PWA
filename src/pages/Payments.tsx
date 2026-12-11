@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { ArrowUpRight, CheckCircle2, CircleDollarSign, Clock3, CreditCard, Download, Eye, IndianRupee, MessageCircle, Pencil, Plus, QrCode, ReceiptText, Save, Search, Send, ShieldCheck, Trash2, TrendingUp, Upload } from 'lucide-react'
 import { buildPaymentReferenceCode, downloadCsv, formatCurrency, formatDate, getCurrentRentMonth, getFirstOfMonthDateLabel, getRentMonthOptions, getResidentRoomLabel, isValidUpiId, type MonthlyDispatchEntry, type Page, type Payment, type PaymentConfig, type PaymentStatus, type PropertyName, type Resident } from '../data'
 import { buildPaymentCardBlob, downloadImageBlob, readValidatedScannerFile } from '../paymentCard'
-import { EmptyState, PageHeader, StatCard, Toggle } from '../components/ui'
+import { EmptyState, GlassSelect, PageHeader, StatCard, Toggle } from '../components/ui'
 
 interface PaymentsProps {
   residents: Resident[]
@@ -342,8 +342,18 @@ export default function Payments({
               <div><h2 className="panel-title">Rent ledger</h2><p className="panel-subtitle">All verified &amp; pending payment entries for {month}</p></div>
               <div className="filter-row">
                 <label className="search-field"><Search size={17} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search tenant, UTR ref..." aria-label="Search payments" />{search && <button onClick={() => setSearch('')} aria-label="Clear search">×</button>}</label>
-                <select className="filter-select" value={month} onChange={event => setMonth(event.target.value)} aria-label="Filter by rent month">{rentMonths.map(item => <option key={item}>{item}</option>)}</select>
-                <select className="filter-select" value={status} onChange={event => setStatus(event.target.value as 'All' | PaymentStatus)} aria-label="Filter by payment status"><option value="All">All status</option><option>Paid</option><option>Pending</option><option>Overdue</option></select>
+                <GlassSelect value={month} options={rentMonths} onChange={setMonth} ariaLabel="Filter by rent month" />
+                <GlassSelect
+                  value={status}
+                  options={[
+                    { value: 'All', label: 'All status' },
+                    { value: 'Paid', label: 'Paid' },
+                    { value: 'Pending', label: 'Pending' },
+                    { value: 'Overdue', label: 'Overdue' },
+                  ]}
+                  onChange={setStatus}
+                  ariaLabel="Filter by payment status"
+                />
               </div>
             </div>
             <div className="table-scroll">

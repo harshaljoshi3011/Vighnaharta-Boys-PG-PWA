@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, BedDouble, CalendarDays, CheckCircle2, Clock3, Copy, CreditCard, Download, ExternalLink, LogOut, Mail, MapPin, MessageCircle, Pencil, Phone, QrCode, Send, ShieldCheck, Trash2 } from 'lucide-react'
-import { INITIAL_PAYMENT_CONFIG, PROPERTIES, PAYMENT_UPI_ID, buildPaymentReferenceCode, createDocumentUploadRequest, createNewTenantMessage, createPaymentReceiptMessage, createRentReminder, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getNextRentDueDate, getRentMonthOptions, getResidentRoomLabel, getTenantDocumentUploadUrl, getUpiPaymentUrl, getWhatsAppUrl, isValidReferenceId, isValidUpiId, normalizeRentDueDate, type AppSettings, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Payment, type PaymentConfig, type PaymentMethod, type PropertyName, type Resident, type Room } from '../data'
+import { EXPENSE_CATEGORIES, INITIAL_PAYMENT_CONFIG, PROPERTIES, PAYMENT_UPI_ID, buildPaymentReferenceCode, createDocumentUploadRequest, createNewTenantMessage, createPaymentReceiptMessage, createRentReminder, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getMonthLabelFromDate, getNextRentDueDate, getRentMonthOptions, getResidentRoomLabel, getTenantDocumentUploadUrl, getUpiPaymentUrl, getWhatsAppUrl, isValidReferenceId, isValidUpiId, normalizeRentDueDate, type AppSettings, type Expense, type ExpenseCategory, type ExpensePaymentMode, type ExpenseStatus, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Payment, type PaymentConfig, type PaymentMethod, type PropertyName, type Resident, type Room } from '../data'
 import { buildPaymentCardBlob, buildReceiptCardBlob, copyImageBlobToClipboard, downloadImageBlob } from '../paymentCard'
 import { Avatar, Modal, StatusBadge } from './ui'
 import { ResidentDocuments } from './ResidentDocuments'
@@ -863,6 +863,112 @@ export function SettingsModal({ settings, onClose, onSave }: { settings: AppSett
           <label className="form-field"><span>Office address</span><input className="form-control" value={draft.address} onChange={event => update('address', event.target.value)} required /></label>
         </div>
         <div className="form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Cancel</button><button type="submit" className="button button-primary">Save preferences</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+export function ExpenseFormModal({
+  expense,
+  initialProperty,
+  onClose,
+  onSave,
+}: {
+  expense?: Expense
+  initialProperty?: PropertyName
+  onClose: () => void
+  onSave: (expense: Expense) => void
+}) {
+  const [title, setTitle] = useState(expense?.title ?? '')
+  const [category, setCategory] = useState<ExpenseCategory>(expense?.category ?? 'Electricity')
+  const [property, setProperty] = useState<PropertyName>(expense?.property ?? initialProperty ?? PROPERTIES[0].name)
+  const [amount, setAmount] = useState(expense ? String(expense.amount) : '')
+  const [date, setDate] = useState(expense?.date ?? today())
+  const [paymentMode, setPaymentMode] = useState<ExpensePaymentMode>(expense?.paymentMode ?? 'UPI')
+  const [status, setStatus] = useState<ExpenseStatus>(expense?.status ?? 'Paid')
+  const [vendor, setVendor] = useState(expense?.vendor ?? '')
+  const [notes, setNotes] = useState(expense?.notes ?? '')
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (!title.trim()) return
+    onSave({
+      id: expense?.id ?? `EXP-${Date.now()}`,
+      title: title.trim(),
+      category,
+      property,
+      amount: Math.max(0, Number(amount) || 0),
+      date,
+      month: getMonthLabelFromDate(date),
+      paymentMode,
+      vendor: vendor.trim(),
+      notes: notes.trim(),
+      status,
+    })
+  }
+
+  return (
+    <Modal
+      title={expense ? 'Edit expense' : 'Add PG expense'}
+      description={expense ? 'Update bill details, amount, or payment status.' : 'Log electricity, water, staff salary, Wi-Fi, repairs, or general PG expenses.'}
+      onClose={onClose}
+      size="lg"
+    >
+      <form className="form-stack" onSubmit={submit}>
+        <div className="form-grid">
+          <label className="form-field form-field-full">
+            <span>Expense title <b>*</b></span>
+            <input className="form-control" value={title} onChange={event => setTitle(event.target.value)} placeholder="e.g. MSEB Electricity Bill, Plumber Visit, Staff Salary" required autoFocus />
+          </label>
+          <label className="form-field">
+            <span>Category <b>*</b></span>
+            <select className="form-control" value={category} onChange={event => setCategory(event.target.value as ExpenseCategory)}>
+              {EXPENSE_CATEGORIES.map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          <label className="form-field">
+            <span>Amount (₹) <b>*</b></span>
+            <input className="form-control" type="number" min="0" step="1" value={amount} onChange={event => setAmount(event.target.value)} placeholder="e.g. 2400" required />
+          </label>
+          <label className="form-field">
+            <span>Expense date <b>*</b></span>
+            <input className="form-control" type="date" value={date} onChange={event => setDate(event.target.value)} required />
+          </label>
+          <label className="form-field">
+            <span>Payment mode <b>*</b></span>
+            <select className="form-control" value={paymentMode} onChange={event => setPaymentMode(event.target.value as ExpensePaymentMode)}>
+              <option value="UPI">UPI</option>
+              <option value="Cash">Cash</option>
+              <option value="Bank transfer">Bank transfer</option>
+              <option value="Card">Card</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span>Status</span>
+            <select className="form-control" value={status} onChange={event => setStatus(event.target.value as ExpenseStatus)}>
+              <option value="Paid">Paid</option>
+              <option value="Pending">Pending</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span>Property</span>
+            <select className="form-control" value={property} onChange={event => setProperty(event.target.value as PropertyName)}>
+              {PROPERTIES.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
+            </select>
+          </label>
+          <label className="form-field form-field-full">
+            <span>Vendor / Paid to (optional)</span>
+            <input className="form-control" value={vendor} onChange={event => setVendor(event.target.value)} placeholder="e.g. MSEDCL, Rajesh Electrician, Airtel Fiber" />
+          </label>
+          <label className="form-field form-field-full">
+            <span>Notes (optional)</span>
+            <textarea className="form-control" rows={2} value={notes} onChange={event => setNotes(event.target.value)} placeholder="Bill number, flat/room reference, or remarks..." />
+          </label>
+        </div>
+        <div className="form-actions">
+          <button type="button" className="button button-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="button button-primary">{expense ? 'Save changes' : 'Add expense'} <ArrowRight size={16} /></button>
+        </div>
       </form>
     </Modal>
   )

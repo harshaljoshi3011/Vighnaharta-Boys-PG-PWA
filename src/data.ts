@@ -1,4 +1,4 @@
-export type Page = 'Overview' | 'Tenants' | 'Rooms' | 'Flats' | 'Payments' | 'Inquiries' | 'History' | 'Settings'
+export type Page = 'Overview' | 'Tenants' | 'Rooms' | 'Flats' | 'Payments' | 'Expenses' | 'Inquiries' | 'History' | 'Settings'
 export type PropertyName = 'Vighnaharta Boys'
 export type Gender = 'Boys'
 export type PropertyType = Gender
@@ -77,7 +77,7 @@ export const getFlatBedNumbers = (rooms: Room[], room: Room) => {
   return []
 }
 
-export type DeletedRecordCategory = 'Room' | 'Flat' | 'Tenant'
+export type DeletedRecordCategory = 'Room' | 'Flat' | 'Tenant' | 'Expense'
 
 export interface DeletedRecord {
   id: string
@@ -148,6 +148,119 @@ export interface AppSettings {
   inquiryAlerts: boolean
 }
 
+export type ExpenseCategory =
+  | 'Electricity'
+  | 'Water'
+  | 'Maintenance'
+  | 'Staff Salary'
+  | 'Wi-Fi & Internet'
+  | 'Housekeeping'
+  | 'Groceries & Food'
+  | 'Repairs'
+  | 'Other'
+
+export type ExpensePaymentMode = 'UPI' | 'Cash' | 'Bank transfer' | 'Card'
+export type ExpenseStatus = 'Paid' | 'Pending'
+
+export interface Expense {
+  id: string
+  title: string
+  category: ExpenseCategory
+  property: PropertyName
+  amount: number
+  date: string
+  month: string
+  paymentMode: ExpensePaymentMode
+  vendor?: string
+  notes?: string
+  status: ExpenseStatus
+}
+
+export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'Electricity',
+  'Water',
+  'Maintenance',
+  'Staff Salary',
+  'Wi-Fi & Internet',
+  'Housekeeping',
+  'Groceries & Food',
+  'Repairs',
+  'Other',
+]
+
+export const INITIAL_EXPENSES: Expense[] = []
+
+export const getMonthLabelFromDate = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return getCurrentRentMonth()
+  return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date(`${value}T12:00:00`))
+}
+
+export type AdminRole = 'main_admin' | 'subadmin'
+
+export interface AdminAccount {
+  id: string
+  role: AdminRole
+  roleLabel: string
+  name: string
+  username: string
+  email: string
+  phone: string
+  password: string
+  active: boolean
+  isPermanent?: boolean
+}
+
+export interface AuthSession {
+  accountId: string
+  role: AdminRole
+  roleLabel: string
+  name: string
+  username: string
+  loggedInAt: string
+}
+
+export const normalizePhoneDigits = (value: string) => {
+  const digits = value.replace(/\D/g, '')
+  return digits.length > 10 ? digits.slice(-10) : digits
+}
+
+export const INITIAL_ADMIN_ACCOUNTS: AdminAccount[] = [
+  {
+    id: 'main_admin',
+    role: 'main_admin',
+    roleLabel: 'Main Admin',
+    name: 'PRASHANT DASWADKAR',
+    username: 'harshal143',
+    email: '',
+    phone: '9646941111',
+    password: 'Vhjoshi@143',
+    active: true,
+    isPermanent: true,
+  },
+  {
+    id: 'subadmin_1',
+    role: 'subadmin',
+    roleLabel: 'Subadmin',
+    name: 'Subadmin 1',
+    username: 'subadmin1',
+    email: '',
+    phone: '',
+    password: 'sub123',
+    active: true,
+  },
+  {
+    id: 'subadmin_2',
+    role: 'subadmin',
+    roleLabel: 'Subadmin',
+    name: 'Subadmin 2',
+    username: 'subadmin2',
+    email: '',
+    phone: '',
+    password: 'sub2123',
+    active: true,
+  },
+]
+
 
 
 export const PROPERTIES: {
@@ -157,14 +270,14 @@ export const PROPERTIES: {
   address: string
   color: string
 }[] = [
-  {
-    name: 'Vighnaharta Boys',
-    gender: 'Boys',
-    shortName: 'Vighnaharta',
-    address: '12th Main, Koramangala, Bengaluru',
-    color: 'sage',
-  },
-]
+    {
+      name: 'Vighnaharta Boys',
+      gender: 'Boys',
+      shortName: 'Vighnaharta',
+      address: '12th Main, Koramangala, Bengaluru',
+      color: 'sage',
+    },
+  ]
 
 export const isManagedProperty = (property: PropertyName) => PROPERTIES.some(item => item.name === property)
 export const isBoysResident = (resident: Resident) => resident.gender === 'Boys' && isManagedProperty(resident.property)

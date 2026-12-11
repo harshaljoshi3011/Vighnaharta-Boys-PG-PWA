@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowRight, BedDouble, Building2, Check, DoorOpen, Pencil, Plus, Search, Trash2, UserPlus, Users, Wrench } from 'lucide-react'
 import { PROPERTIES, formatCurrency, type PropertyName, type Resident, type Room } from '../data'
-import { Avatar, EmptyState, PageHeader, ProgressBar, StatCard, StatusBadge } from '../components/ui'
+import { Avatar, EmptyState, GlassSelect, PageHeader, ProgressBar, StatCard, StatusBadge } from '../components/ui'
 import FlatExplorer from '../components/FlatExplorer'
 
 interface RoomsProps {
@@ -57,7 +57,15 @@ export default function Rooms({ rooms, residents, selectedProperty, onAdd, onVie
           </div>
           <div className="filter-row">
             <label className="search-field"><Search size={17} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search rooms or amenities..." aria-label="Search rooms" />{search && <button onClick={() => setSearch('')} aria-label="Clear search">×</button>}</label>
-            <select className="filter-select" value={floor} onChange={event => setFloor(event.target.value)} aria-label="Filter by floor"><option value="All">All floors</option>{floors.map(item => <option key={item} value={item}>Floor {item}</option>)}</select>
+            <GlassSelect
+              value={floor}
+              options={[
+                { value: 'All', label: 'All floors' },
+                ...floors.map(item => ({ value: String(item), label: `Floor ${item}` })),
+              ]}
+              onChange={setFloor}
+              ariaLabel="Filter by floor"
+            />
           </div>
         </div>
 

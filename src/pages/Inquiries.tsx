@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowUpRight, CalendarDays, CheckCircle2, Clock3, Mail, MessageCircle, MessageSquareText, Pencil, Phone, Plus, Search, Trash2, UsersRound } from 'lucide-react'
 import { formatDate, getWhatsAppUrl, type Inquiry, type InquiryStatus, type PropertyName } from '../data'
-import { Avatar, EmptyState, PageHeader, StatCard } from '../components/ui'
+import { Avatar, EmptyState, GlassSelect, PageHeader, StatCard } from '../components/ui'
 
 interface InquiriesProps {
   inquiries: Inquiry[]
@@ -40,7 +40,19 @@ export default function Inquiries({ inquiries, selectedProperty, onAdd, onEdit, 
           <div><h2 className="panel-title">Inquiry inbox</h2><p className="panel-subtitle">{filtered.length} {filtered.length === 1 ? 'inquiry' : 'inquiries'} in this view</p></div>
           <div className="filter-row">
             <label className="search-field"><Search size={17} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search inquiries..." aria-label="Search inquiries" />{search && <button onClick={() => setSearch('')} aria-label="Clear search">×</button>}</label>
-            <select className="filter-select" value={status} onChange={event => setStatus(event.target.value as 'All' | InquiryStatus)} aria-label="Filter inquiries by status"><option value="All">All status</option>{['New', 'Contacted', 'Visit Scheduled', 'Converted', 'Closed'].map(item => <option key={item}>{item}</option>)}</select>
+            <GlassSelect
+              value={status}
+              options={[
+                { value: 'All', label: 'All status' },
+                { value: 'New', label: 'New' },
+                { value: 'Contacted', label: 'Contacted' },
+                { value: 'Visit Scheduled', label: 'Visit Scheduled' },
+                { value: 'Converted', label: 'Converted' },
+                { value: 'Closed', label: 'Closed' },
+              ]}
+              onChange={setStatus}
+              ariaLabel="Filter inquiries by status"
+            />
           </div>
         </div>
 

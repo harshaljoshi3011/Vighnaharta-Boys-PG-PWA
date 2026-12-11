@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BedDouble, Bell, Building2, CheckCircle2, ChevronDown, CircleHelp, Clock3, Crown, History as HistoryIcon, Home, LayoutDashboard, Menu, MessageSquareText, Search, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
-import { INITIAL_INQUIRIES, INITIAL_PAYMENT_CONFIG, INITIAL_PAYMENTS, INITIAL_RESIDENTS, INITIAL_ROOMS, INITIAL_SETTINGS, PROPERTIES, buildPaymentReferenceCode, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getResidentRoomLabel, getTenantDocumentUploadUrl, isBoysResident, isManagedProperty, normalizeRentDueDate, type AppSettings, type DeletedRecord, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Page, type Payment, type PaymentConfig, type PaymentStatus, type PropertyName, type RentStatus, type Resident, type Room } from './data'
+import { BedDouble, Bell, Building2, CheckCircle2, ChevronDown, CircleHelp, Clock3, Crown, History as HistoryIcon, Home, LayoutDashboard, LogOut, Menu, MessageSquareText, ReceiptIndianRupee, Search, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
+import { INITIAL_ADMIN_ACCOUNTS, INITIAL_EXPENSES, INITIAL_INQUIRIES, INITIAL_PAYMENT_CONFIG, INITIAL_PAYMENTS, INITIAL_RESIDENTS, INITIAL_ROOMS, INITIAL_SETTINGS, PROPERTIES, buildPaymentReferenceCode, formatCurrency, formatDate, getCurrentRentMonth, getFlatBedNumbers, getResidentRoomLabel, getTenantDocumentUploadUrl, isBoysResident, isManagedProperty, normalizeRentDueDate, type AdminAccount, type AppSettings, type AuthSession, type DeletedRecord, type Expense, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Page, type Payment, type PaymentConfig, type PaymentStatus, type PropertyName, type RentStatus, type Resident, type Room } from './data'
 import { supabase } from './supabaseClient'
-import { Avatar } from './components/ui'
-import { FlatFormModal, FlatNameModal, InquiryFormModal, NewTenantMessageModal, PaymentModal, PaymentReceiptModal, ResidentDetailModal, ResidentFormModal, RoomDetailModal, RoomFormModal, SettingsModal, WhatsAppReminderModal } from './components/modals'
+import { Avatar, GlassSelect } from './components/ui'
+import { ExpenseFormModal, FlatFormModal, FlatNameModal, InquiryFormModal, NewTenantMessageModal, PaymentModal, PaymentReceiptModal, ResidentDetailModal, ResidentFormModal, RoomDetailModal, RoomFormModal, SettingsModal, WhatsAppReminderModal } from './components/modals'
 import { deleteResidentDocuments } from './residentDocuments'
 import Dashboard from './pages/Dashboard'
+import Expenses from './pages/Expenses'
 import Flats from './pages/Flats'
 import History from './pages/History'
 import Inquiries from './pages/Inquiries'
+import LoginPage from './pages/LoginPage'
 import Rooms from './pages/Rooms'
 import Tenants from './pages/Tenants'
 import Payments from './pages/Payments'
@@ -149,6 +151,8 @@ type ModalState =
   | { type: 'room'; roomId: string }
   | { type: 'add-inquiry' }
   | { type: 'edit-inquiry'; inquiryId: string }
+  | { type: 'add-expense' }
+  | { type: 'edit-expense'; expenseId: string }
   | { type: 'preferences' }
   | null
 
@@ -157,6 +161,7 @@ const NAV_ITEMS: { page: Page; icon: LucideIcon }[] = [
   { page: 'Tenants', icon: Users },
   { page: 'Flats', icon: Home },
   { page: 'Payments', icon: WalletCards },
+  { page: 'Expenses', icon: ReceiptIndianRupee },
   { page: 'Inquiries', icon: MessageSquareText },
   { page: 'History', icon: HistoryIcon },
 ]
@@ -231,8 +236,34 @@ const getPortalParamsFromLocation = () => {
   }
 }
 
+const migrateAdminAccounts = (saved: AdminAccount[]): AdminAccount[] => {
+  const source = Array.isArray(saved) && saved.length > 0 ? saved : INITIAL_ADMIN_ACCOUNTS
+  const hasMain = source.some(item => item.id === 'main_admin')
+  const baseMain = INITIAL_ADMIN_ACCOUNTS[0]
+  const normalized = source.map(item => {
+    const starter = INITIAL_ADMIN_ACCOUNTS.find(def => def.id === item.id)
+    const isMain = item.id === 'main_admin' || item.role === 'main_admin'
+    const isLegacyDefaultMain = isMain && item.username === 'admin' && item.password === 'admin123'
+    return {
+      id: item.id,
+      role: isMain ? ('main_admin' as const) : ('subadmin' as const),
+      roleLabel: isMain ? 'Main Admin' : 'Subadmin',
+      name: item.name || starter?.name || 'Admin',
+      username: isLegacyDefaultMain ? baseMain.username : (item.username || starter?.username || item.id),
+      email: item.email ?? starter?.email ?? '',
+      phone: item.phone ?? starter?.phone ?? '',
+      password: isLegacyDefaultMain ? baseMain.password : (item.password || starter?.password || baseMain.password),
+      active: isMain ? true : (item.active ?? true),
+      ...(isMain ? { isPermanent: true } : {}),
+    }
+  })
+  return hasMain ? normalized : [baseMain, ...normalized]
+}
+
 export default function App() {
   const [portalParams, setPortalParams] = useState(getPortalParamsFromLocation)
+  const [adminAccounts, setAdminAccounts] = usePersistentState<AdminAccount[]>('vighnaharta-admin-accounts-v1', INITIAL_ADMIN_ACCOUNTS, migrateAdminAccounts)
+  const [authSession, setAuthSession] = usePersistentState<AuthSession | null>('vighnaharta-auth-session-v1', null)
 
   useEffect(() => {
     const sync = () => setPortalParams(getPortalParamsFromLocation())
@@ -256,10 +287,52 @@ export default function App() {
     )
   }
 
-  return <Workspace />
+  const activeAccount = authSession
+    ? adminAccounts.find(account => account.id === authSession.accountId && account.active)
+    : undefined
+
+  if (!activeAccount) {
+    return (
+      <LoginPage
+        accounts={adminAccounts}
+        onLogin={account => {
+          setAuthSession({
+            accountId: account.id,
+            role: account.role,
+            roleLabel: account.roleLabel,
+            name: account.name,
+            username: account.username,
+            loggedInAt: new Date().toISOString(),
+          })
+        }}
+        onResetPassword={(accountId, nextPassword) => {
+          setAdminAccounts(current => current.map(account => account.id === accountId ? { ...account, password: nextPassword } : account))
+        }}
+      />
+    )
+  }
+
+  return (
+    <Workspace
+      currentAccount={activeAccount}
+      adminAccounts={adminAccounts}
+      onSaveAdminAccounts={setAdminAccounts}
+      onLogout={() => setAuthSession(null)}
+    />
+  )
 }
 
-function Workspace() {
+function Workspace({
+  currentAccount,
+  adminAccounts,
+  onSaveAdminAccounts,
+  onLogout,
+}: {
+  currentAccount: AdminAccount
+  adminAccounts: AdminAccount[]
+  onSaveAdminAccounts: (accounts: AdminAccount[]) => void
+  onLogout: () => void
+}) {
   const [page, setPage] = useState<Page>('Overview')
   const [selectedProperty, setSelectedProperty] = useState<'All properties' | PropertyName>('All properties')
   const [residents, setResidents, residentsLoaded] = usePersistentState<Resident[]>('vighnaharta-residents-v1', INITIAL_RESIDENTS, migrateResidents)
@@ -269,6 +342,7 @@ function Workspace() {
   const [settings, setSettings, settingsLoaded] = usePersistentState<AppSettings>('vighnaharta-settings-v1', INITIAL_SETTINGS, migrateSettings, 'nivasa-settings-v1')
   const [paymentConfig, setPaymentConfig, paymentConfigLoaded] = usePersistentState<PaymentConfig>('vighnaharta-payment-config-v1', INITIAL_PAYMENT_CONFIG, migratePaymentConfig)
   const [monthlyDispatches, setMonthlyDispatches, dispatchesLoaded] = usePersistentState<MonthlyDispatchEntry[]>('vighnaharta-payment-dispatches-v1', [])
+  const [expenses, setExpenses, expensesLoaded] = usePersistentState<Expense[]>('vighnaharta-expenses-v1', INITIAL_EXPENSES, migrateManagedRecords)
   const [deletionHistory, setDeletionHistory] = usePersistentState<DeletedRecord[]>('vighnaharta-deletion-history-v1', [])
   const [modal, setModal] = useState<ModalState>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -281,7 +355,7 @@ function Workspace() {
   const topbarRef = useRef<HTMLElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  const workspaceLoaded = residentsLoaded && roomsLoaded && paymentsLoaded && inquiriesLoaded && settingsLoaded && paymentConfigLoaded && dispatchesLoaded
+  const workspaceLoaded = residentsLoaded && roomsLoaded && paymentsLoaded && inquiriesLoaded && settingsLoaded && paymentConfigLoaded && dispatchesLoaded && expensesLoaded
 
   const closeModal = useCallback(() => setModal(null), [])
   const notify = useCallback((message: string) => {
@@ -459,6 +533,10 @@ function Workspace() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         searchInputRef.current?.focus()
+      } else if (event.key === 'Escape') {
+        setNotificationsOpen(false)
+        setProfileOpen(false)
+        setSearch('')
       }
     }
     window.addEventListener('keydown', handleShortcut)
@@ -727,6 +805,18 @@ function Workspace() {
     notify(`Inquiry marked as ${status.toLowerCase()}`)
   }
 
+  const addExpense = (expense: Expense) => {
+    setExpenses(current => [expense, ...current])
+    closeModal()
+    notify(`Expense "${expense.title}" added (${formatCurrency(expense.amount)})`)
+  }
+
+  const saveExpense = (expense: Expense) => {
+    setExpenses(current => current.map(item => item.id === expense.id ? expense : item))
+    closeModal()
+    notify(`Expense "${expense.title}" updated`)
+  }
+
   const saveSettings = (nextSettings: AppSettings) => {
     setSettings(nextSettings)
     notify('Workspace settings saved')
@@ -771,12 +861,15 @@ function Workspace() {
   const visibleResidentIds = new Set(visibleResidents.map(resident => resident.id))
   const visiblePayments = payments.filter(payment => visibleResidentIds.has(payment.residentId))
   const visibleInquiries = inquiries.filter(inquiry => isManagedProperty(inquiry.property))
+  const visibleExpenses = expenses.filter(expense => isManagedProperty(expense.property))
   const newInquiries = visibleInquiries.filter(inquiry => inquiry.status === 'New')
   const pendingResidents = visibleResidents.filter(resident => resident.status === 'Active' && resident.rentStatus !== 'Paid')
   const query = search.trim().toLowerCase()
   const residentResults = query ? visibleResidents.filter(resident => [resident.name, resident.room, resident.phone, resident.email, resident.bed ? String(resident.bed) : ''].some(value => value.toLowerCase().includes(query))).slice(0, 4) : []
   const roomResults = query ? visibleRooms.filter(room => [room.number, room.property].some(value => value.toLowerCase().includes(query))).slice(0, 3) : []
   const inquiryResults = query ? visibleInquiries.filter(inquiry => [inquiry.name, inquiry.phone, inquiry.email, inquiry.property, inquiry.id].some(value => value.toLowerCase().includes(query))).slice(0, 3) : []
+  const expenseResults = query ? visibleExpenses.filter(expense => [expense.title, expense.category, expense.vendor ?? '', expense.notes ?? '', expense.id].some(value => value.toLowerCase().includes(query))).slice(0, 3) : []
+  const hasTopbarMenuOpen = notificationsOpen || profileOpen || Boolean(query)
 
   const renderPage = () => {
     switch (page) {
@@ -790,12 +883,26 @@ function Workspace() {
         return <Flats rooms={visibleRooms} residents={visibleResidents} selectedProperty={selectedProperty} onCreateFlat={() => setModal({ type: 'add-flat' })} onEditFlat={flat => setModal({ type: 'edit-flat', flat })} onDeleteFlat={deleteFlat} onAddResident={() => setModal({ type: 'add-resident' })} onView={openRoom} onAssign={(room, bed) => setModal({ type: 'add-resident', room, bed })} />
       case 'Payments':
         return <Payments residents={visibleResidents} payments={visiblePayments} selectedProperty={selectedProperty} paymentConfig={paymentConfig} monthlyDispatches={monthlyDispatches} onSavePaymentConfig={savePaymentConfig} onRecord={(residentId, month) => setModal({ type: 'payment', residentId, month })} onSendReceipt={paymentId => setModal({ type: 'receipt', paymentId })} onViewResident={openResident} onEditResident={openEditResident} onSendReminder={(residentId, month) => setModal({ type: 'reminder', residentId, month })} onSetManualStatus={setManualPaymentStatus} onNavigate={navigate} notify={notify} />
+      case 'Expenses':
+        return <Expenses expenses={visibleExpenses} selectedProperty={selectedProperty} onAddExpense={addExpense} />
       case 'Inquiries':
         return <Inquiries inquiries={visibleInquiries} selectedProperty={selectedProperty} onAdd={() => setModal({ type: 'add-inquiry' })} onEdit={openInquiry} onDelete={deleteInquiry} onStatusChange={updateInquiryStatus} />
       case 'History':
         return <History records={deletionHistory} />
       case 'Settings':
-        return <SettingsPage settings={settings} onSave={saveSettings} notify={notify} />
+        return (
+          <SettingsPage
+            settings={settings}
+            onSave={saveSettings}
+            notify={notify}
+            currentAccount={currentAccount}
+            adminAccounts={adminAccounts}
+            onSaveAdminAccounts={next => {
+              onSaveAdminAccounts(next)
+              notify('Admin & subadmin login accounts saved')
+            }}
+          />
+        )
     }
   }
 
@@ -831,6 +938,11 @@ function Workspace() {
       const inquiry = visibleInquiries.find(item => item.id === modal.inquiryId)
       return inquiry ? <InquiryFormModal rooms={visibleRooms} inquiry={inquiry} onClose={closeModal} onSave={saveInquiry} /> : null
     }
+    if (modal.type === 'add-expense') return <ExpenseFormModal initialProperty={selectedProperty === 'All properties' ? undefined : selectedProperty} onClose={closeModal} onSave={addExpense} />
+    if (modal.type === 'edit-expense') {
+      const expense = visibleExpenses.find(item => item.id === modal.expenseId)
+      return expense ? <ExpenseFormModal expense={expense} onClose={closeModal} onSave={saveExpense} /> : null
+    }
     if (modal.type === 'preferences') return <SettingsModal settings={settings} onClose={closeModal} onSave={saveSettings} />
     if (modal.type === 'resident') {
       const resident = visibleResidents.find(item => item.id === modal.residentId)
@@ -849,7 +961,7 @@ function Workspace() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${hasTopbarMenuOpen ? 'has-topbar-menu' : ''}`}>
       {sidebarOpen && <button className="sidebar-overlay" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
       <aside className={`sidebar ${sidebarOpen ? 'is-open' : ''}`}>
         <button className="brand" onClick={() => navigate('Overview')} aria-label="Vighnaharta Boys home">
@@ -868,7 +980,8 @@ function Workspace() {
         <div className="sidebar-bottom">
           <div className="workspace-status" title="Connected to Supabase cloud database."><span className="status-pulse" /><div><strong>{supabaseSynced ? 'Supabase connected' : 'Workspace saved'}</strong><small>{supabaseSynced ? 'Live cloud database synced' : 'Saved locally in this browser'}</small></div></div>
           <button className={`nav-item ${page === 'Settings' ? 'is-active' : ''}`} onClick={() => navigate('Settings')}><Settings size={19} /><span>Settings</span></button>
-          <button className="sidebar-profile" onClick={() => navigate('Settings')}><Avatar name={settings.managerName} /><span><strong>{settings.managerName}</strong><small>Property Owner</small></span><ChevronDown size={15} /></button>
+          <button className="sidebar-profile" onClick={() => navigate('Settings')}><Avatar name={currentAccount.name} /><span><strong>{currentAccount.name}</strong><small>{currentAccount.roleLabel}</small></span><ChevronDown size={15} /></button>
+          <button type="button" className="nav-item sidebar-logout" onClick={onLogout}><LogOut size={18} /><span>Sign out</span></button>
         </div>
       </aside>
 
@@ -880,6 +993,7 @@ function Workspace() {
           <nav className="pill-dock" aria-label="Quick navigation">
             <button type="button" className={`pill-dock-btn ${page === 'Overview' ? 'is-active' : ''}`} onClick={() => navigate('Overview')} aria-label="Dashboard overview" title="Overview"><Home size={17} /></button>
             <button type="button" className={`pill-dock-btn ${query ? 'is-active' : ''}`} onClick={() => searchInputRef.current?.focus()} aria-label="Quick search" title="Search (⌘K)"><Search size={17} /></button>
+            <button type="button" className={`pill-dock-btn ${page === 'Expenses' ? 'is-active' : ''}`} onClick={() => navigate('Expenses')} aria-label="Expenses" title="Expenses"><ReceiptIndianRupee size={17} /></button>
             <button type="button" className={`pill-dock-btn ${page === 'Inquiries' ? 'is-active' : ''}`} onClick={() => navigate('Inquiries')} aria-label="Inquiries" title="Inquiries"><MessageSquareText size={17} /></button>
             <button type="button" className={`pill-dock-btn ${page === 'Settings' ? 'is-active' : ''}`} onClick={() => navigate('Settings')} aria-label="Settings" title="Settings"><Settings size={17} /></button>
           </nav>
@@ -887,17 +1001,27 @@ function Workspace() {
           <div className="topbar-actions">
             <div className="global-search" data-dropdown>
               <Search size={17} />
-              <input ref={searchInputRef} value={search} onChange={event => setSearch(event.target.value)} onFocus={() => { setNotificationsOpen(false); setProfileOpen(false) }} placeholder="Search tenants, rooms, inquiries..." aria-label="Search tenants, rooms, and inquiries" />
+              <input ref={searchInputRef} value={search} onChange={event => setSearch(event.target.value)} onFocus={() => { setNotificationsOpen(false); setProfileOpen(false) }} placeholder="Search tenants, rooms, expenses..." aria-label="Search tenants, rooms, expenses, and inquiries" />
               <kbd>⌘ K</kbd>
               {query && <div className="search-results">
-                {!residentResults.length && !roomResults.length && !inquiryResults.length && <div className="search-empty">No matches for “{search}”</div>}
+                {!residentResults.length && !roomResults.length && !inquiryResults.length && !expenseResults.length && <div className="search-empty">No matches for “{search}”</div>}
                 {residentResults.length > 0 && <div className="search-group"><span>Tenants</span>{residentResults.map(resident => <button key={resident.id} onClick={() => openResident(resident.id)}><Avatar name={resident.name} size="sm" /><span><strong>{resident.name}</strong><small>{resident.property} · {getResidentRoomLabel(resident)}</small></span></button>)}</div>}
                 {roomResults.length > 0 && <div className="search-group"><span>Rooms</span>{roomResults.map(room => <button key={room.id} onClick={() => { navigate(room.flat ? 'Flats' : 'Rooms'); openRoom(room.id) }}><span className="search-result-icon"><BedDouble size={16} /></span><span><strong>{room.flat ? `Flat ${room.flat} · ${room.roomType}` : `Room ${room.number}`}</strong><small>{room.property}</small></span></button>)}</div>}
+                {expenseResults.length > 0 && <div className="search-group"><span>Expenses</span>{expenseResults.map(expense => <button key={expense.id} onClick={() => { navigate('Expenses'); setModal({ type: 'edit-expense', expenseId: expense.id }); setSearch('') }}><span className="search-result-icon"><ReceiptIndianRupee size={16} /></span><span><strong>{expense.title}</strong><small>{expense.category} · {formatCurrency(expense.amount)}</small></span></button>)}</div>}
                 {inquiryResults.length > 0 && <div className="search-group"><span>Inquiries</span>{inquiryResults.map(inquiry => <button key={inquiry.id} onClick={() => { navigate('Inquiries'); openInquiry(inquiry.id) }}><span className="search-result-icon"><MessageSquareText size={16} /></span><span><strong>{inquiry.name}</strong><small>{inquiry.phone} · {inquiry.status}</small></span></button>)}</div>}
               </div>}
             </div>
 
-            <label className="topbar-property-select"><Building2 size={16} /><select value={selectedProperty} onChange={event => setSelectedProperty(event.target.value as 'All properties' | PropertyName)} aria-label="Select property"><option>All properties</option>{PROPERTIES.map(property => <option key={property.name}>{property.name}</option>)}</select><ChevronDown size={14} /></label>
+            <div className="topbar-property-select-wrap">
+              <GlassSelect
+                value={selectedProperty}
+                options={['All properties', ...PROPERTIES.map(property => property.name)]}
+                onChange={setSelectedProperty}
+                icon={<Building2 size={15} />}
+                variant="topbar"
+                ariaLabel="Select property"
+              />
+            </div>
 
             <div className="notification-wrap" data-dropdown>
               <button className={`icon-button notification-button ${notificationsOpen ? 'is-active' : ''}`} onClick={() => { setNotificationsOpen(value => !value); setProfileOpen(false); setSearch('') }} aria-label="Open notifications"><Bell size={19} />{newInquiries.length + pendingResidents.length > 0 && <span />}</button>
@@ -909,11 +1033,23 @@ function Workspace() {
             </div>
 
             <div className="profile-wrap" data-dropdown>
-              <button className="topbar-profile" onClick={() => { setProfileOpen(value => !value); setNotificationsOpen(false); setSearch('') }} aria-label="Open profile menu"><Avatar name={settings.managerName} size="sm" /><span>{settings.managerName.split(' ')[0]}</span><ChevronDown size={14} /></button>
-              {profileOpen && <div className="topbar-dropdown profile-dropdown"><div className="profile-dropdown-heading"><Avatar name={settings.managerName} /><span><strong>{settings.managerName}</strong><small>{settings.email || settings.phone}</small></span></div><button onClick={() => setModal({ type: 'preferences' })}><Settings size={16} /> Workspace preferences</button><button onClick={() => navigate('Settings')}><CircleHelp size={16} /> Help & settings</button></div>}
+              <button className="topbar-profile" onClick={() => { setProfileOpen(value => !value); setNotificationsOpen(false); setSearch('') }} aria-label="Open profile menu"><Avatar name={currentAccount.name} size="sm" /><span>{currentAccount.roleLabel}</span><ChevronDown size={14} /></button>
+              {profileOpen && <div className="topbar-dropdown profile-dropdown"><div className="profile-dropdown-heading"><Avatar name={currentAccount.name} /><span><strong>{currentAccount.name}</strong><small>{currentAccount.roleLabel} · @{currentAccount.username}</small></span></div>{currentAccount.role === 'main_admin' && <button onClick={() => navigate('Settings')}><Users size={16} /> Admin profile &amp; add subadmin</button>}<button onClick={() => setModal({ type: 'preferences' })}><Settings size={16} /> Workspace preferences</button><button onClick={() => navigate('Settings')}><CircleHelp size={16} /> Help &amp; settings</button><div className="profile-dropdown-divider" /><button className="logout-action-btn" onClick={onLogout}><LogOut size={16} /> Sign out</button></div>}
             </div>
           </div>
         </header>
+
+        {hasTopbarMenuOpen && (
+          <div
+            className="topbar-option-blur"
+            aria-hidden="true"
+            onMouseDown={() => {
+              setNotificationsOpen(false)
+              setProfileOpen(false)
+              setSearch('')
+            }}
+          />
+        )}
 
         <main className="main-content">{renderPage()}</main>
         <footer className="app-footer"><span>© 2026 Vighnaharta Boys</span><span className="creator-credit">Created by Harshal Joshi</span></footer>
