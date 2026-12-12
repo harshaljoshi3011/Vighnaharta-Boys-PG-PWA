@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, CheckCircle2, Crown, Eye, EyeOff, KeyRound, Lock, MessageCircle, Phone, Send, Smartphone, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound, Lock, MessageCircle, Phone, Send, Smartphone, UserRound } from 'lucide-react'
+import { VhtechAnimatedLogo } from '../components/VhtechLogo'
 import { getWhatsAppUrl, normalizePhoneDigits, type AdminAccount } from '../data'
 
 interface LoginPageProps {
@@ -183,16 +184,13 @@ export default function LoginPage({ accounts, onLogin, onResetPassword }: LoginP
 
   return (
     <main className="auth-screen login-screen">
-      <div className="login-container">
-        <div className="login-brand-bar">
-          <span className="brand-mark login-brand-mark"><Crown size={22} strokeWidth={2.3} /></span>
-          <div className="brand-copy">
-            <strong>vighnaharta</strong>
-            <small>BOYS PG</small>
-          </div>
-        </div>
+      <div className="login-shell">
+        <section className="login-logo-showcase" aria-label="VHTECH Brand Emblem">
+          <VhtechAnimatedLogo />
+        </section>
 
-        <section className="panel login-glass-card" aria-label="Login">
+        <div className="login-container">
+          <section className="panel login-glass-card" aria-label="Login">
           <div className="login-header">
             {mode === 'forgot' && (
               <button type="button" className="login-back-link" onClick={() => switchMode('password')}>
@@ -522,7 +520,8 @@ export default function LoginPage({ accounts, onLogin, onResetPassword }: LoginP
               )}
             </form>
           )}
-        </section>
+          </section>
+        </div>
       </div>
     </main>
   )

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BedDouble, Building2, CheckCircle2, ChevronDown, CircleHelp, Crown, History as HistoryIcon, Home, LayoutDashboard, LogOut, Menu, MessageSquareText, ReceiptIndianRupee, Search, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
+import { BedDouble, Building2, CheckCircle2, ChevronDown, CircleHelp, History as HistoryIcon, Home, LayoutDashboard, LogOut, Menu, MessageSquareText, ReceiptIndianRupee, Search, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
+import { VhtechCrystalSvg } from './components/VhtechLogo'
 import { INITIAL_ADMIN_ACCOUNTS, INITIAL_EXPENSES, INITIAL_INQUIRIES, INITIAL_PAYMENT_CONFIG, INITIAL_PAYMENTS, INITIAL_RESIDENTS, INITIAL_ROOMS, INITIAL_SETTINGS, PROPERTIES, buildPaymentReferenceCode, formatCurrency, getCurrentRentMonth, getFlatBedNumbers, getResidentRoomLabel, getTenantDocumentUploadUrl, isBoysResident, isManagedProperty, normalizeRentDueDate, type AdminAccount, type AppSettings, type AuthSession, type DeletedRecord, type Expense, type Inquiry, type InquiryStatus, type MonthlyDispatchEntry, type Page, type Payment, type PaymentConfig, type PaymentStatus, type PropertyName, type RentStatus, type Resident, type Room } from './data'
 import { supabase } from './supabaseClient'
 import { Avatar, GlassSelect } from './components/ui'
@@ -961,7 +962,9 @@ function Workspace({
       {sidebarOpen && <button className="sidebar-overlay" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
       <aside className={`sidebar ${sidebarOpen ? 'is-open' : ''}`}>
         <button className="brand" onClick={() => navigate('Overview')} aria-label="Vighnaharta Boys home">
-          <span className="brand-mark"><Crown size={21} strokeWidth={2.3} /></span>
+          <span className="brand-mark-transparent" aria-hidden="true">
+            <VhtechCrystalSvg className="vhtech-app-logo-svg" animateSheen={false} ariaHidden />
+          </span>
           <span className="brand-copy"><strong>vighnaharta</strong><small>BOYS PG</small></span>
         </button>
         <button className="mobile-sidebar-close icon-button" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={20} /></button>
@@ -983,6 +986,15 @@ function Workspace({
 
       <div className="app-main">
         <header className="topbar" ref={topbarRef}>
+          <button
+            type="button"
+            className="topbar-brand-logo"
+            onClick={() => navigate('Overview')}
+            aria-label="Vighnaharta Boys home"
+            title="Vighnaharta Boys"
+          >
+            <VhtechCrystalSvg className="vhtech-app-logo-svg vhtech-topbar-logo-svg" animateSheen={false} ariaHidden />
+          </button>
           <button className="mobile-menu-button icon-button" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button>
           <div className="breadcrumb"><span>Vighnaharta Boys</span><i>/</i><strong>{page}</strong></div>
 

@@ -226,39 +226,44 @@ export default function Expenses({ expenses, selectedProperty, onAddExpense }: E
               <AreaChart data={activeData} margin={{ top: 16, right: 12, left: 12, bottom: 4 }}>
                 <defs>
                   <linearGradient id="expenseGraphGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#2ee898" stopOpacity={0.46} />
-                    <stop offset="55%" stopColor="#14b8a6" stopOpacity={0.18} />
-                    <stop offset="100%" stopColor="#0c1723" stopOpacity={0} />
+                    <stop offset="0%" stopColor="#e040fb" stopOpacity={0.44} />
+                    <stop offset="55%" stopColor="#7c5cff" stopOpacity={0.20} />
+                    <stop offset="100%" stopColor="#1b1d23" stopOpacity={0} />
+                  </linearGradient>
+                  <linearGradient id="expenseLineStroke" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#2979ff" />
+                    <stop offset="50%" stopColor="#7c5cff" />
+                    <stop offset="100%" stopColor="#e040fb" />
                   </linearGradient>
                   <filter id="expenseNeonGlow" x="-10%" y="-30%" width="120%" height="160%">
-                    <feDropShadow dx="0" dy="0" stdDeviation="3.5" floodColor="#2ee898" floodOpacity="0.65" />
+                    <feDropShadow dx="0" dy="0" stdDeviation="3.5" floodColor="#7c5cff" floodOpacity="0.65" />
                   </filter>
                 </defs>
-                <XAxis dataKey="label" stroke="#7089a1" tick={{ fill: '#8aa3ba', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="label" stroke="#656b7a" tick={{ fill: '#9197a6', fontSize: 11 }} axisLine={false} tickLine={false} />
                 <YAxis hide domain={[0, (dataMax: number) => Math.max(Math.round(dataMax * 1.2), 1000)]} />
                 <Tooltip
                   formatter={value => [formatCurrency(Number(value)), 'Expense']}
                   labelFormatter={(_, payload) => payload?.[0]?.payload?.fullLabel ?? ''}
                   contentStyle={{
                     borderRadius: 16,
-                    border: '1px solid rgba(255,255,255,0.22)',
-                    background: 'rgba(12, 26, 42, 0.84)',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    background: 'rgba(34, 37, 44, 0.94)',
                     backdropFilter: 'blur(20px)',
                     color: '#ffffff',
-                    boxShadow: '0 14px 35px rgba(0, 0, 0, 0.45)',
+                    boxShadow: '0 14px 35px rgba(0, 0, 0, 0.55)',
                     fontSize: 12,
                   }}
-                  itemStyle={{ color: '#2ee898', fontWeight: 700 }}
-                  labelStyle={{ color: '#9bb3c9', marginBottom: 4 }}
+                  itemStyle={{ color: '#c084fc', fontWeight: 700 }}
+                  labelStyle={{ color: '#9197a6', marginBottom: 4 }}
                 />
                 <Area
                   type="monotone"
                   dataKey="amount"
-                  stroke="#2ee898"
+                  stroke="url(#expenseLineStroke)"
                   strokeWidth={3}
                   filter="url(#expenseNeonGlow)"
                   fill="url(#expenseGraphGradient)"
-                  activeDot={{ r: 5.5, fill: '#2ee898', strokeWidth: 3, stroke: '#0c1723' }}
+                  activeDot={{ r: 5.5, fill: '#c084fc', strokeWidth: 3, stroke: '#1b1d23' }}
                 />
               </AreaChart>
             </ResponsiveContainer>
